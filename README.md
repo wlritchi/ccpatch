@@ -24,6 +24,10 @@ modified with `patchelf`, which could damage the Bun container. NixOS needs a
 separate loader/FHS setup. Darwin repacking remains experimental; evaluating a
 Darwin derivation does not validate it on a Mac.
 
+On Darwin, the `claude` wrapper sets `CLAUDE_CODE_SHELL` to a Nix bash, so that
+Bash commands do not run in the bash 3.2 of macOS. A `CLAUDE_CODE_SHELL` that is
+already set is kept.
+
 ## Nix integration
 
 Consumers can pin an immutable release tag, for example

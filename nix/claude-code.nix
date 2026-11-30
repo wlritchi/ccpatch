@@ -5,6 +5,7 @@
   stdenvNoCC,
   fetchurl,
   bash,
+  bashInteractive,
   ccpatch,
   cc-openai-proxy-launcher,
 }:
@@ -14,6 +15,10 @@ let
   inherit (release) version sources;
   system = stdenvNoCC.hostPlatform.system;
   source = sources.${system} or (throw "claude-code: unsupported system ${system}");
+  # Run Bash commands in a current bash, not the bash 3.2 of macOS.
+  shellOverride = lib.optionalString stdenvNoCC.hostPlatform.isDarwin ''
+    export CLAUDE_CODE_SHELL="\''${CLAUDE_CODE_SHELL:-${bashInteractive}/bin/bash}"
+  '';
 in
 stdenvNoCC.mkDerivation {
   pname = "claude-code-patched";
@@ -49,7 +54,7 @@ stdenvNoCC.mkDerivation {
     if [ -z "\''${CLAUDE_CODE_TMUX_TRUECOLOR:-}" ] && { [ "\''${COLORTERM:-}" = truecolor ] || [ "\''${COLORTERM:-}" = 24bit ]; }; then
       export CLAUDE_CODE_TMUX_TRUECOLOR=1
     fi
-    exec "$out/libexec/claude-code/claude" "\$@"
+    ${shellOverride}exec "$out/libexec/claude-code/claude" "\$@"
     EOF
     chmod +x "$out/bin/claude"
     runHook postInstall

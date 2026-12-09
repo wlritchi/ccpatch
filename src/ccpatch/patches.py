@@ -4717,10 +4717,14 @@ BACKGROUND_LOW_MEMORY_THRESHOLD = PatchSet(
 # Upstream refuses nested shell text (bash -c, sh -c, ssh to what may be this
 # machine) that contains "git" anywhere, so "github" and git.example.com also
 # fail. Refuse only "git" used as a name: not inside a longer word, and not the
-# first label of a hostname with at least two more labels. A shorter suffix
-# such as git.exe or git.sh can name a program, so it is still refused. The
-# upstream nested analysis still runs after this check.
-_GIT_NAMED_JS = r"/(?<![a-z0-9])git(?![a-z0-9]|\.[a-z0-9-]+\.[a-z])/i"
+# first label of a URL host with at least two more labels. Outside a URL, a
+# hostname-like word can be cut down to git at runtime, and a shorter suffix
+# such as git.exe can name a program, so both are still refused. The upstream
+# nested analysis still runs after this check.
+_GIT_NAMED_JS = (
+    r"/(?<![a-z0-9])git(?![a-z0-9])(?<!:\/\/git)"
+    r"|(?<=:\/\/)git(?![a-z0-9]|\.[a-z0-9-]+\.[a-z])/i"
+)
 
 WORKTREE_NESTED_GIT_TEXT = PatchSet(
     name="worktree-nested-git-text",

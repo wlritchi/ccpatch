@@ -94,11 +94,12 @@ refuses a Bash command that hands shell text to a nested shell, such as
 and a forge at `git.example.com` also cause a refusal.
 
 The patch refuses the text only where `git` is used as a name. It permits `git`
-inside a longer word, or as the first label of a hostname with at least two more
-labels, such as `git.example.com`. A bare `git`, a path to git, `git-*`
-commands, `GIT_*` variables, `.git`, and `git.exe` are still refused, as is a
-`git` path segment in a URL, such as `/repos/o/r/git/refs`. The upstream
-analysis of the nested text still runs.
+inside a longer word, or as the first label of a URL host with at least two
+more labels, such as `https://git.example.com/`. A bare `git`, a path to git,
+`git-*` commands, `GIT_*` variables, `.git`, `git.exe`, and a hostname outside a
+URL, such as `ssh git.example.com`, are still refused, as is a `git` path
+segment in a URL, such as `/repos/o/r/git/refs`. The upstream analysis of the
+nested text still runs.
 
 ## Additional Anthropic accounts
 

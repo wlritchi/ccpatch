@@ -41,16 +41,19 @@ _REFUSED = [
     'curl "https://git.example.com/owner/repo.git"',
     "{x://a,git} status",
     "fgj api repos/owner/repo/git/refs",
+    "ssh git.example.com true",
+    "dig +short GIT.Example.COM",
+    "x=git.a.b; ${x%.a.b} status",
+    "echo https://git; echo x://git.a",
 ]
 
 _ALLOWED = [
     "curl -sI https://git.example.com/",
     "curl 'https://git.example.com/api/v1/repos/owner/repo/pulls?state=open'",
-    "ssh git.example.com true",
-    "dig +short GIT.Example.COM",
+    "curl -s HTTPS://GIT.Example.COM/api",
+    "url=https://git.my-forge.example/o/r",
     "open https://github.com/owner/repo",
     "echo digital legit gitea gitlab github",
-    "echo git.realtor.com git.my-forge.example",
 ]
 
 

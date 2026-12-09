@@ -85,6 +85,21 @@ The daemon reads the variable from its own process environment. Set it in the
 shell environment of the session that starts the daemon. A daemon that is
 already running keeps the value it started with.
 
+## Nested shell text in worktree sessions
+
+On Claude Code 2.1.301 and later, a background session that works in a worktree
+refuses a Bash command that hands shell text to a nested shell, such as
+`bash -c`, `sh -c`, or `ssh` to what may be this machine, if that text contains
+`git`. Upstream refuses any occurrence of the letters, so `github`, `digital`,
+and a forge at `git.example.com` also cause a refusal.
+
+The patch refuses the text only where `git` is used as a name. It permits `git`
+inside a longer word, or as the first label of a hostname with at least two more
+labels, such as `git.example.com`. A bare `git`, a path to git, `git-*`
+commands, `GIT_*` variables, `.git`, and `git.exe` are still refused, as is a
+`git` path segment in a URL, such as `/repos/o/r/git/refs`. The upstream
+analysis of the nested text still runs.
+
 ## Additional Anthropic accounts
 
 Set `CLAUDE_CODE_OAUTH_TOKEN_1`, `CLAUDE_CODE_OAUTH_TOKEN_2`, and so on to tokens

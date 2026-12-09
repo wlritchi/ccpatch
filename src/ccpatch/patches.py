@@ -4714,6 +4714,33 @@ BACKGROUND_LOW_MEMORY_THRESHOLD = PatchSet(
 )
 
 
+# Upstream refuses nested shell text (bash -c, sh -c, ssh to what may be this
+# machine) that contains "git" anywhere, so "github" and git.example.com also
+# fail. Refuse only "git" used as a name: not inside a longer word, and not the
+# first label of a hostname with at least two more labels. A shorter suffix
+# such as git.exe or git.sh can name a program, so it is still refused. The
+# upstream nested analysis still runs after this check.
+_GIT_NAMED_JS = r"/(?<![a-z0-9])git(?![a-z0-9]|\.[a-z0-9-]+\.[a-z])/i"
+
+WORKTREE_NESTED_GIT_TEXT = PatchSet(
+    name="worktree-nested-git-text",
+    patches=(
+        Patch(
+            name="match-git-as-a-name-in-nested-shell-text",
+            pattern=re.compile(
+                rf"if\(/git/i\.test\((?P<text>{_ID})\)\)"
+                rf"(?=return`hands \$\{{{_ID}\}} text naming git )"
+            ),
+            replacement=lambda m: f"if({_GIT_NAMED_JS}.test({m['text']}))",
+        ),
+    ),
+    verify_present=(re.compile(re.escape(f"if({_GIT_NAMED_JS}.test(")),),
+    verify_absent=(re.compile(r"if\(/git/i\.test\("),),
+    min_version=(2, 1, 301),
+    requires_version=True,
+)
+
+
 def _select_patch_variant(
     version: Version | None, base: PatchSet, variant: PatchSet
 ) -> PatchSet:
@@ -4766,6 +4793,11 @@ def default_patch_sets(version: Version | None) -> list[PatchSet]:
         *(
             [BACKGROUND_LOW_MEMORY_THRESHOLD]
             if BACKGROUND_LOW_MEMORY_THRESHOLD.applies_to(version)
+            else []
+        ),
+        *(
+            [WORKTREE_NESTED_GIT_TEXT]
+            if WORKTREE_NESTED_GIT_TEXT.applies_to(version)
             else []
         ),
     ]

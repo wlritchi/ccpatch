@@ -37,6 +37,17 @@
         system:
         let
           pkgs = pkgsFor system;
+          # Tests read files by paths relative to the repository root, so the
+          # check runs them in a copy that keeps the repository layout.
+          testSource = pkgs.lib.fileset.toSource {
+            root = ./.;
+            fileset = pkgs.lib.fileset.unions [
+              ./pyproject.toml
+              ./src
+              ./tests
+              ./nix/claude-code.nix
+            ];
+          };
         in
         {
           inherit (self.packages.${system}) ccpatch cc-openai-proxy claude-code-patched;
@@ -54,11 +65,10 @@
               ''
                 export HOME="$TMPDIR/home"
                 mkdir -p "$HOME"
-                cp -R ${./tests} tests
-                chmod -R u+w tests
-                export PYTHONPATH=${./src}
-                mkdir nix
-                cp ${./nix/claude-code.nix} nix/claude-code.nix
+                cp -R ${testSource} source
+                chmod -R u+w source
+                cd source
+                export PYTHONPATH="$PWD/src"
                 pytest tests
                 touch "$out"
               '';

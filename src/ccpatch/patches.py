@@ -2308,8 +2308,8 @@ def _provider_env_207(base: PatchSet) -> PatchSet:
     )
 
 
-# Native 2.1.301 dispatches over the control socket only after this process has
-# seen the daemon. Before that, it writes a dispatch file and waits for an
+# The native client dispatches over the control socket only after this process
+# has seen the daemon. Before that, it writes a dispatch file and waits for an
 # acknowledgement. A dispatch file carries no provider environment, so the
 # patched daemon refuses it. The client then waits for timeouts before it falls
 # back to the socket. Always dispatch over the socket. If the socket dispatch
@@ -2387,7 +2387,7 @@ def _replace_provider_ack_refusal(match: re.Match[str]) -> str:
     )
 
 
-_PROVIDER_ENV_SOCKET_DISPATCH_301 = (
+_PROVIDER_ENV_SOCKET_DISPATCH = (
     Patch(
         "dispatch-provider-env-over-socket-before-daemon-is-seen",
         _PROVIDER_ENV_SOCKET_GATE,
@@ -2412,18 +2412,25 @@ _PROVIDER_ENV_SOCKET_DISPATCH_301 = (
 
 
 def background_provider_environment(version: Version | None) -> PatchSet:
+    """Add socket-only dispatch to the provider patches of the version."""
+    patch_set = _background_provider_environment(version)
+    # The 2.1.280 client gates its socket dispatch with a different expression,
+    # so these patches do not match it. 2.1.288 is the oldest release that they
+    # are known to patch.
+    if version is not None and version <= (2, 1, 280):
+        return patch_set
+    return replace(
+        patch_set, patches=(*patch_set.patches, *_PROVIDER_ENV_SOCKET_DISPATCH)
+    )
+
+
+def _background_provider_environment(version: Version | None) -> PatchSet:
     """Include the agents fallback transport from 2.1.195 onwards."""
     base = (
         BACKGROUND_PROVIDER_ENV_198
         if version is not None and version >= (2, 1, 198)
         else BACKGROUND_PROVIDER_ENV
     )
-    if version is not None and version >= (2, 1, 301):
-        patch_set = _provider_env_207(base)
-        return replace(
-            patch_set,
-            patches=(*patch_set.patches, *_PROVIDER_ENV_SOCKET_DISPATCH_301),
-        )
     if version is not None and version >= (2, 1, 207):
         return _provider_env_207(base)
     if version is not None and version < (2, 1, 195):

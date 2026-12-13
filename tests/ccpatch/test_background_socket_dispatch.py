@@ -1,4 +1,4 @@
-"""Background dispatches reach the 2.1.301 daemon with their provider env."""
+"""Background dispatches reach the patched daemon with their provider env."""
 
 from __future__ import annotations
 
@@ -79,6 +79,28 @@ def _apply(names: tuple[str, ...], source: str) -> str:
     )
     assert len(patches) == len(names)
     return PatchSet(name="test", patches=patches).apply(source)
+
+
+_SOCKET_DISPATCH_PATCHES = (
+    *_DISPATCH_PATCHES,
+    "refuse-dispatch-without-provider-env",
+    "report-provider-refusal-to-ack-waiters",
+)
+
+
+@pytest.mark.parametrize("version", [(2, 1, 288), (2, 1, 301), (2, 1, 999), (3, 0, 0)])
+def test_socket_dispatch_patches_apply_to_later_versions(
+    version: tuple[int, int, int],
+) -> None:
+    names = {patch.name for patch in background_provider_environment(version).patches}
+    assert names.issuperset(_SOCKET_DISPATCH_PATCHES)
+
+
+def test_socket_dispatch_patches_skip_versions_without_their_anchors() -> None:
+    names = {
+        patch.name for patch in background_provider_environment((2, 1, 280)).patches
+    }
+    assert names.isdisjoint(_SOCKET_DISPATCH_PATCHES)
 
 
 def test_client_dispatches_over_socket_before_daemon_is_seen(

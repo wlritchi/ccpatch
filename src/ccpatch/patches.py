@@ -2308,6 +2308,109 @@ def _provider_env_207(base: PatchSet) -> PatchSet:
     )
 
 
+# Native 2.1.301 dispatches over the control socket only after this process has
+# seen the daemon. Before that, it writes a dispatch file and waits for an
+# acknowledgement. A dispatch file carries no provider environment, so the
+# patched daemon refuses it. The client then waits for timeouts before it falls
+# back to the socket. Always dispatch over the socket. If the socket dispatch
+# does not complete, wait for its acknowledgement and write no dispatch file.
+_PROVIDER_ENV_SOCKET_GATE = re.compile(
+    rf'(?<![\w$])(?P<socket>{_ID})={_ID}\|\|{_ID}\.length>0,'
+    rf'(?={_ID}={_ID}\("cli-bg-dispatch"\))'
+)
+_PROVIDER_ENV_FILE_DISPATCH = re.compile(
+    rf'(?P<log>{_ID})\(`bg: socket dispatch fell through \(\$\{{"code"in '
+    rf'(?P<response>{_ID})\?(?P=response)\.code:"\?"\}}\), using file path'
+    rf'\$\{{(?P<dropped>{_ID})\.length>0\?` without \$\{{(?P=dropped)\.join\(", "\)\}}`:""\}}`,'
+    rf'\{{level:(?P=dropped)\.length>0\?"warn":"debug"\}}\)\}}'
+    rf'try\{{let {_ID}=.{{0,600}}?\}}catch\({_ID}\)\{{{_ID}="dispatch-write",'
+    rf'{_ID}={_ID}\({_ID}\);break\}}'
+    rf'(?P<await_ack>let {_ID}=\{{proto:{_ID},op:"await-ack",.{{0,400}}?'
+    rf'return {_ID}\({_ID},(?P<ack>{_ID})\.pid,(?P=ack)\.messagingSock,{_ID},'
+    rf'(?P=ack)\.via),(?P=dropped)\.length>0\?(?P=dropped):void 0\)'
+)
+# The daemon can still receive a dispatch without a provider environment.
+# Sources are a dispatch file from an older client and an internal redispatch.
+# Log the refusal and record it, so that a client in "await-ack" fails at once.
+# Do not report the refusal to a client in "dispatch" with the same nonce. An
+# older client sends a socket dispatch with the nonce of its refused dispatch
+# file, and that dispatch must succeed.
+_PROVIDER_ENV_MANAGER_REFUSAL = re.compile(
+    rf'(?P<prefix>(?<![\w$]){_ID}=async\((?P<job>{_ID}),{_ID}=0,{_ID},{_ID}=!1,'
+    rf'_ccProviderEnv\)=>\{{)_ccProviderEnv=_ccProviderRetain\(_ccProviderEnv\);'
+    rf'(?=.{{0,1500}}?if\((?P<log>{_ID})\(`bg refused \$\{{(?P=job)\.short\}} '
+    rf'\(\$\{{(?P=job)\.source\}}\): \$\{{{_ID}\}}`\),.{{0,300}}?(?P=job)\.nonce\)'
+    rf'(?P<settle>{_ID})\((?P=job)\.short,(?P=job)\.nonce,{_ID}\);return"refused"\}})'
+)
+_PROVIDER_ENV_ACK_REFUSAL = re.compile(
+    rf'(?P<prefix>async function {_ID}\({_ID},{_ID},(?P<socket>{_ID}),{_ID},{_ID},'
+    rf'(?P<nonce>{_ID}),{_ID},(?P<dispatch>{_ID})\)\{{.{{0,400}}?)'
+    rf'if\((?P<entry>{_ID})!==void 0&&(?P=entry)\.nonce===(?P=nonce)\)\{{'
+    rf'if\((?P=entry)\.refusal!==void 0\)return (?P<respond>{_ID})\((?P=socket),'
+    rf'\{{ok:!1,error:(?P=entry)\.refusal,code:"ECWDGONE"\}}\);'
+)
+
+
+def _replace_provider_file_dispatch(match: re.Match[str]) -> str:
+    response = match.group("response")
+    return (
+        f'{match.group("log")}(`bg: socket dispatch fell through '
+        f'(${{"code"in {response}?{response}.code:"?"}}), waiting for its '
+        'acknowledgement`,{level:"warn"})}'
+        f'{match.group("await_ack")})'
+    )
+
+
+def _replace_provider_manager_refusal(match: re.Match[str]) -> str:
+    job = match.group("job")
+    return (
+        match.group("prefix")
+        + "try{_ccProviderEnv=_ccProviderRetain(_ccProviderEnv)}catch(_ccError){"
+        'if(_ccError?.code!=="EPROVIDERENV")throw _ccError;'
+        f"{match.group('log')}(`bg refused ${{{job}.short}} (${{{job}.source}}): "
+        "${_ccError.message}`);"
+        f"if({job}.nonce){match.group('settle')}({job}.short,{job}.nonce,"
+        '{error:_ccError.message,code:"EPROVIDERENV"});return"refused"}'
+    )
+
+
+def _replace_provider_ack_refusal(match: re.Match[str]) -> str:
+    entry = match.group("entry")
+    return (
+        match.group("prefix")
+        + f"if({entry}!==void 0&&{entry}.nonce==={match.group('nonce')}&&"
+        f'!({match.group("dispatch")}!==void 0&&typeof {entry}.refusal==="object"))'
+        f"{{if({entry}.refusal!==void 0)return {match.group('respond')}("
+        f'{match.group("socket")},typeof {entry}.refusal==="object"?'
+        f"{{ok:!1,...{entry}.refusal}}:"
+        f'{{ok:!1,error:{entry}.refusal,code:"ECWDGONE"}});'
+    )
+
+
+_PROVIDER_ENV_SOCKET_DISPATCH_301 = (
+    Patch(
+        "dispatch-provider-env-over-socket-before-daemon-is-seen",
+        _PROVIDER_ENV_SOCKET_GATE,
+        r"\g<socket>=!0,",
+    ),
+    Patch(
+        "await-socket-dispatch-without-dispatch-file",
+        _PROVIDER_ENV_FILE_DISPATCH,
+        _replace_provider_file_dispatch,
+    ),
+    Patch(
+        "refuse-dispatch-without-provider-env",
+        _PROVIDER_ENV_MANAGER_REFUSAL,
+        _replace_provider_manager_refusal,
+    ),
+    Patch(
+        "report-provider-refusal-to-ack-waiters",
+        _PROVIDER_ENV_ACK_REFUSAL,
+        _replace_provider_ack_refusal,
+    ),
+)
+
+
 def background_provider_environment(version: Version | None) -> PatchSet:
     """Include the agents fallback transport from 2.1.195 onwards."""
     base = (
@@ -2315,6 +2418,12 @@ def background_provider_environment(version: Version | None) -> PatchSet:
         if version is not None and version >= (2, 1, 198)
         else BACKGROUND_PROVIDER_ENV
     )
+    if version is not None and version >= (2, 1, 301):
+        patch_set = _provider_env_207(base)
+        return replace(
+            patch_set,
+            patches=(*patch_set.patches, *_PROVIDER_ENV_SOCKET_DISPATCH_301),
+        )
     if version is not None and version >= (2, 1, 207):
         return _provider_env_207(base)
     if version is not None and version < (2, 1, 195):

@@ -550,11 +550,13 @@ const [openAIClient, openAIRequest, openAIOptions] = api.route(
     model: "openai:gpt-5.6-sol",
     messages: [],
     fallback_credit_token: "never-forward",
+    resumption: { type: "enabled" },
   }),
   options,
 );
 assert.equal(openAIRequest.model, "gpt-5.6-sol");
 assert.ok(!("fallback_credit_token" in openAIRequest));
+assert.ok(!("resumption" in openAIRequest));
 assert.equal(openAIClient.options.baseURL, "http://127.0.0.1:17780");
 assert.equal(openAIClient.options.authToken, "openai-runtime-token");
 credentials.CC_OPENAI_PROXY_EFFECTIVE_URL = "https://proxy.example.test";

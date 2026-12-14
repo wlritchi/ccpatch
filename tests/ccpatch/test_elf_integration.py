@@ -608,7 +608,10 @@ def test_real_source_routes_multi_provider_sdk(
             f"_ccMultiProviderInputTokens(_ccEffectiveModel,{native_guard[1]});"
             + native_guard[0]
         ) in patched_tokens
-    assert '_ccMultiProviderDeniedRequestFields=["fallback_credit_token"]' in patched
+    assert (
+        '_ccMultiProviderDeniedRequestFields=["fallback_credit_token","resumption"]'
+        in patched
+    )
     assert "_ccMultiProviderTraceHeaders.includes(_ccName.toLowerCase())" in patched
     assert "function _ccMultiProviderModelProvider(" in patched
     assert "function _ccMultiProviderCatalogInfo(" in patched

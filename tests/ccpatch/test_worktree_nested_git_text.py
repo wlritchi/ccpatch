@@ -104,8 +104,10 @@ def test_nested_git_text_structural_variants(suffix: str, tmp_path: Path) -> Non
 def test_nested_git_text_version_and_anchor_checks() -> None:
     assert WORKTREE_NESTED_GIT_TEXT not in default_patch_sets((2, 1, 300))
     assert WORKTREE_NESTED_GIT_TEXT not in default_patch_sets(None)
-    for version in [(2, 1, 301), (2, 1, 999)]:
+    for version in [(2, 1, 301), (2, 1, 336)]:
         assert WORKTREE_NESTED_GIT_TEXT in default_patch_sets(version)
+    for version in [(2, 1, 337), (2, 1, 999)]:
+        assert WORKTREE_NESTED_GIT_TEXT not in default_patch_sets(version)
     for source in [
         "unknown upstream",
         _fixture() + _fixture("$"),

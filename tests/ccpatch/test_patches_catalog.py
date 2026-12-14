@@ -1175,7 +1175,10 @@ def test_multi_provider_sdk_transforms_complete_fixture() -> None:
         in patched
     )
     assert "{..._ccInfo.definition.defaultHeaders}" in patched
-    assert '_ccMultiProviderDeniedRequestFields=["fallback_credit_token"]' in patched
+    assert (
+        '_ccMultiProviderDeniedRequestFields=["fallback_credit_token","resumption"]'
+        in patched
+    )
     assert 'code:"EPROVIDERCREDENTIAL"' in patched
     assert "_ccMultiProviderTraceHeaders.includes(_ccName.toLowerCase())" in patched
 

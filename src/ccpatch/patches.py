@@ -259,11 +259,13 @@ _THINKING_RENDER = (
 
 # 2.1.151+ folds thinking into the tool-use group; neutralize the extractor so
 # the thinking message falls through to the standalone render path above.
+# 2.1.337 declares a memory-save extractor after the thinking extractor.
 _THINKING_UNGROUP = Patch(
     name="disable-thinking-grouping",
     pattern=re.compile(
         rf"(:null,{_ID}={_ID}===null\?)({_ID}\([\w$,]*\))"
-        rf"(:void 0;if\({_ID}\)\{{{_ID}\.latestThinkingSummary)"
+        rf"(:void 0(?:,{_ID}={_ID}===null\?{_ID}\([\w$,]*\):{_ID})?;"
+        rf"if\({_ID}\)\{{{_ID}\.latestThinkingSummary)"
     ),
     replacement=r"\1void 0\3",
 )
@@ -334,7 +336,7 @@ STREAMING_THINKING = _StreamingThinkingPatchSet(
         Patch(
             name="define-streaming-thinking-preview",
             pattern=re.compile(
-                rf'function {_ID}\({_ID}\)\{{let {_ID}={_ID}\(\d+\),{_ID},{_ID},{_ID};'
+                rf'function {_ID}\({_ID}\)\{{let {_ID}={_ID}\(\d+\)(?:,{_ID})+;'
                 rf'(?=if\([^;]+\)\(\{{source:)'
             ),
             replacement="",
@@ -362,15 +364,19 @@ STREAMING_THINKING = _StreamingThinkingPatchSet(
             replacement=r"\g<0>this.setStreamingThinking(null);",
             expected_matches=(2,),
         ),
+        # The provider of the live turn's stream wraps the transcript view. Its
+        # child count differs between versions (3 in 2.1.301, 5 in 2.1.337).
         Patch(
             name="mount-streaming-thinking-preview",
             pattern=re.compile(
+                rf'(?P<prefix>const (?P<stream>{_ID})={_ID}\?\.stream\?\?null,'
+                rf'[\s\S]{{0,4000}}?)'
                 rf'(?P<jsx>{_ID})\((?P<provider>{_ID})\.Provider,\{{value:'
-                rf'(?P<stream>{_ID}),children:\[(?P<children>{_ID},{_ID},{_ID})\]\}}\)'
+                rf'(?P=stream),children:\[(?P<children>{_ID}(?:,{_ID})+)\]\}}\)'
                 rf'(?=,{_ID}\[\d+\]=)'
             ),
             replacement=(
-                r'\g<jsx>(\g<provider>.Provider,{value:\g<stream>,children:'
+                r'\g<prefix>\g<jsx>(\g<provider>.Provider,{value:\g<stream>,children:'
                 r'[\g<children>,\g<jsx>(_ccThinkingPreview,{stream:\g<stream>})]})'
             ),
         ),
@@ -2951,7 +2957,8 @@ _MULTI_PROVIDER_HELPER = (
     f"const _ccMultiProviderDefinitions={_MULTI_PROVIDER_DEFINITIONS};"
     f"const _ccMultiProviderCatalog={_MULTI_PROVIDER_CATALOG};"
     f"const _ccMultiProviderPrefixes={_MULTI_PROVIDER_PREFIXES},"
-    '_ccMultiProviderDeniedRequestFields=["fallback_credit_token"],'
+    # 2.1.337 adds first-party resumable streaming to requests for every model.
+    '_ccMultiProviderDeniedRequestFields=["fallback_credit_token","resumption"],'
     '_ccMultiProviderTraceHeaders=["traceparent","tracestate","baggage"],'
     "_ccMultiProviderClients=new Map;"
     'function _ccMultiProviderCanonicalModel(_ccModel){return typeof _ccModel==="string"'
@@ -3100,21 +3107,31 @@ _MULTI_PROVIDER_RESUME = re.compile(
     rf'(?=let (?:{_ID}={_ID}\((?P=model)\),)?{_ID}=!\([^;]{{1,200}}\)\?"unknown_family":!'
     rf'(?:(?P<exempt>{_ID})\((?P=model)\)&&!)?'
     rf'(?P<allowed>{_ID})\((?P=model)\)\?"not_allowed")'
+    # 2.1.337 prefers the requested model of a substituted reply and declares
+    # it with the family facts in one statement before the setting check.
+    rf'|(?P<statement>let (?P<served_model>{_ID})=typeof (?P<served_message>{_ID})'
+    rf'\.inPlaceOfModel==="string"\?[^;]{{1,1200}};)'
+    rf'(?=if\({_ID}\({_ID}\)&&{_ID}\({_ID},{_ID}\({_ID}\)\)\)'
+    r'return\{kind:"mode_dependent_setting"\};'
+    rf'let {_ID}=!{_ID}\?"unknown_family":!'
+    rf'(?:(?P<served_exempt>{_ID})\({_ID}\)&&!)?'
+    rf'(?P<served_allowed>{_ID})\({_ID}\)\?"not_allowed")'
 )
 _MULTI_PROVIDER_AGENT_MODEL = re.compile(
-    r'model:(?P<schema>[\w$]+)(?P<enum>\.enum)?\(\["sonnet","opus","haiku","fable"\]\)'
+    # 2.1.337 names the alias list in a module constant.
+    r'model:(?P<schema>[\w$]+)(?P<enum>\.enum)?\((?:\["sonnet","opus","haiku","fable"\]|[\w$]+)\)'
     r'(?=\.optional\(\)\.describe\(["`]Optional model override for this agent\.)'
 )
 
 
-def _restore_multi_provider_model(match: re.Match[str]) -> str:
-    model = match.group("model")
-    allowed = f"{match.group('allowed')}(_ccRestored)"
-    if exempt := match.group("exempt"):
+def _restore_provider_model_code(
+    model: str, allowed_fn: str, exempt: str | None
+) -> str:
+    allowed = f"{allowed_fn}(_ccRestored)"
+    if exempt:
         allowed = f"{exempt}(_ccRestored)||{allowed}"
     # Only restore bare wire IDs when the catalogue has one matching provider.
     return (
-        f"let {model}={match.group('message')}.message.model;"
         f"if(_ccMultiProviderAnthropicAccount({model})){{let _ccRestored={model};"
         f'return {allowed}?{{kind:"ok",model:_ccRestored}}:'
         '{kind:"declined",model:_ccRestored,reason:"not_allowed"}}'
@@ -3124,7 +3141,23 @@ def _restore_multi_provider_model(match: re.Match[str]) -> str:
         "if(_ccCandidates.length===1){let _ccRestored=_ccCandidates[0].value;"
         f'return {allowed}?{{kind:"ok",model:_ccRestored}}:'
         '{kind:"declined",model:_ccRestored,reason:"not_allowed"}}'
-        f"let {match.group('setting')}={match.group('current')}()"
+    )
+
+
+def _restore_multi_provider_model(match: re.Match[str]) -> str:
+    if statement := match.group("statement"):
+        return statement + _restore_provider_model_code(
+            match.group("served_model"),
+            match.group("served_allowed"),
+            match.group("served_exempt"),
+        )
+    model = match.group("model")
+    return (
+        f"let {model}={match.group('message')}.message.model;"
+        + _restore_provider_model_code(
+            model, match.group("allowed"), match.group("exempt")
+        )
+        + f"let {match.group('setting')}={match.group('current')}()"
         f"{match.group('setting_normalization') or ''};if("
         f"{match.group('dependent')}({match.group('normalized_setting') or match.group('setting')})&&!"
         f"{match.group('eap')}({model})&&{match.group('compatible')}("
@@ -3192,17 +3225,29 @@ _MULTI_PROVIDER_THINKING_FILTER = re.compile(
 # Release .200 passes the finalized request directly. Keep late EXTRA_BODY.model
 # values literal; upstream resolves the selected model before the extra-body merge.
 _MULTI_PROVIDER_NONSTREAMING = re.compile(
-    rf'let (?P<response>{_ID})=await (?P<client>{_ID})\.beta\.messages\.create\('
+    # 2.1.337 awaits the request through withResponse() after the call.
+    rf'let (?P<response>{_ID})=(?P<await>await )?(?P<client>{_ID})\.beta\.messages\.create\('
     rf'(?P<request>\{{\.\.\.(?P<finalized>{_ID}),(?:model:(?P<normalize>[\w$]+)\((?P=finalized)\.model\)|stream:!1)\}}|{_ID}),'
     rf'(?P<options>\{{signal:(?P<signal>{_ID}\.signal|AbortSignal\.any\(\[{_ID}\.signal,{_ID}\.signal\]\)),timeout:(?P<timeout>{_ID}),'
+    rf'(?:\.\.\.(?P<path>{_ID})!==void 0&&\{{path:(?P=path)\}},)?'
     rf'\.\.\.Object\.keys\((?P<headers>{_ID})\)\.length>0&&\{{headers:(?P=headers)\}}\}})'
 )
 _MULTI_PROVIDER_STREAMING = re.compile(
-    rf'let (?P<response>{_ID})=await (?P<client>{_ID})\.beta\.messages\.create\('
+    rf'let (?P<response>{_ID})=(?P<await>await )(?P<client>{_ID})\.beta\.messages\.create\('
     rf'(?P<request>\{{\.\.\.(?P<finalized>{_ID}),\.\.\.(?P<credit>{_ID})!==void 0&&'
     rf'\{{fallback_credit_token:(?P=credit)\}},stream:!0\}}),'
     rf'(?P<options>\{{signal:(?P<signal>{_ID}),\.\.\.Object\.keys\('
     rf'(?P<headers>{_ID})\)\.length>0&&\{{headers:(?P=headers)\}}\}})'
+    # 2.1.337 builds the request earlier and can send it pre-serialized as
+    # `body`. The router keeps only signal, timeout, and trace headers for a
+    # provider request, so the provider client serializes the routed request.
+    rf'|(?<=\(\)=>)(?P<inline_client>{_ID})\.beta\.messages\.create\('
+    rf'(?P<inline_request>{_ID}),(?P<inline_options>\{{signal:{_ID},'
+    rf'\.\.\.(?P<inline_path>{_ID})!==void 0&&\{{path:(?P=inline_path)\}},'
+    rf'\.\.\.(?P<inline_body>{_ID})===void 0\?Object\.keys\((?P<inline_headers>{_ID})\)'
+    rf'\.length>0&&\{{headers:(?P=inline_headers)\}}:\{{body:(?P=inline_body),'
+    rf'headers:\{{\.\.\.(?P=inline_headers),"content-type":"application/json"\}}\}}\}})\)'
+    rf'(?=\.withResponse\(\))'
 )
 _MULTI_PROVIDER_SIDE_QUERY = re.compile(
     rf'let (?P<started>{_ID})=performance\.now\(\),(?P<response>{_ID})='
@@ -3217,6 +3262,11 @@ _MULTI_PROVIDER_SIDE_QUERY = re.compile(
     rf'(?:\.\.\.Object\.keys\((?P<retry_headers>{_ID})\)\.length>0&&'
     rf'\{{headers:(?P=retry_headers)\}}|'
     rf'\.\.\.(?P<dispatch>{_ID})!==null&&\{{headers:\{{\[{_ID}\]:(?P=dispatch)\}}\}})\}})\)(?=\.catch\()'
+    # 2.1.337 builds the options first and opens a stream when asked. Its
+    # evaluate_safeguards branch posts to an Anthropic-only endpoint.
+    rf'|(?P<open>return {_ID}\.open\({_ID},)(?P<open_client>{_ID})\.beta\.messages\.create\('
+    rf'(?P<open_request>{_ID}\?\{{\.\.\.(?P<open_body>{_ID}),stream:!0\}}:(?P=open_body)),'
+    rf'(?P<open_options>{_ID})\)(?=\)\.catch\()'
 )
 _MULTI_PROVIDER_COUNT_TOKENS = re.compile(
     rf'let (?P<client>{_ID})=await (?P<factory>{_ID})\(\{{maxRetries:1,model:(?P<model>{_ID}),'
@@ -3226,12 +3276,24 @@ _MULTI_PROVIDER_COUNT_TOKENS = re.compile(
     rf'\((?P<beta>{_ID})\)=>(?P<allowed_betas>{_ID})\.has\((?P=beta)\)\),(?P<response>{_ID})=await '
     rf'(?P=client)\.beta\.messages\.countTokens\((?P<request>\{{model:(?P<normalize>{_ID})\('
     rf'(?P=model)\),messages:.{{0,500}}?\}})\)'
+    # 2.1.337 names the request and bounds the call with a deadline helper.
+    rf'|let (?P<deadline_client>{_ID})=await (?P<deadline_factory>{_ID})\(\{{maxRetries:1,'
+    rf'model:(?P<deadline_model>{_ID}),source:"count_tokens"(?P<deadline_fields>[^{{}}]{{0,200}})\}}\),'
+    rf'(?P<deadline_betas>{_ID}={_ID}\.filter\(\({_ID}\)=>{_ID}\.has\({_ID}\)\);{_ID}\({_ID}\);)'
+    rf'let (?P<deadline_request>{_ID})=\{{model:(?P<deadline_normalize>{_ID})\((?P=deadline_model)\),'
+    rf'(?P<deadline_body>[^;]{{1,500}}?)\}},(?P<deadline_response>{_ID})=await '
+    rf'(?P<deadline>{_ID})\((?P=deadline_request),\((?P<deadline_signal>{_ID}),(?P<deadline_limit>{_ID})\)=>'
+    rf'(?P=deadline_client)\.beta\.messages\.countTokens\((?P=deadline_request),'
+    rf'\{{signal:(?P=deadline_signal),timeout:Math\.min\((?P=deadline_client)\.timeout,'
+    rf'(?P=deadline_limit)\)\}}\)\)'
 )
 _MULTI_PROVIDER_COUNT_TOKENS_CATCH = re.compile(
     rf'(?P<prefix>async function (?P<function>{_ID})\((?P<messages>{_ID}),(?P<tools>{_ID}),'
     rf'(?P<model_arg>{_ID})(?:,{_ID})?\)\{{'
     # 2.1.301 returns null early for diskless launches.
     rf'(?:if\({_ID}\(\)\)return null;)?'
+    # 2.1.337 also returns null for a model that managed settings restrict.
+    rf'(?:if\({_ID}\((?P=model_arg)\)\)return null;)?'
     rf'(?:(?P=messages)={_ID}\((?:{_ID}\()?(?P=messages)\)\)?;let (?P<prepared_tools>{_ID})='
     rf'{_ID}\((?P=tools)\);)?return .{{0,200}}?async\(\)=>\{{try\{{.{{0,1800}}?return '
     rf'(?P<response>{_ID})\.input_tokens)\}}catch\((?P<error>{_ID})\)\{{'
@@ -3247,7 +3309,10 @@ _MULTI_PROVIDER_PICKER = re.compile(
     rf'(?P<served_options>{_ID})=(?P=served)\?\?{_ID}\((?P=served_flag)\)'
     rf'(?P<served_tail>,{_ID}=(?:process\.env|{_ID})\.ANTHROPIC_CUSTOM_MODEL_OPTION;'
     rf'|,[^;]{{1,100}};if\({_ID}\)\{{[^{{}}]{{1,300}}\}}let '
-    rf'[^;]{{1,100}},\w+=(?:process\.env|{_ID})\.ANTHROPIC_CUSTOM_MODEL_OPTION;)'
+    rf'[^;]{{1,100}},\w+=(?:process\.env|{_ID})\.ANTHROPIC_CUSTOM_MODEL_OPTION;'
+    # 2.1.337 declares the custom-option row index in the same statement.
+    rf'|,[^;]{{1,200}}?,{_ID}=(?:process\.env|{_ID})\.ANTHROPIC_CUSTOM_MODEL_OPTION,'
+    rf'[^;]{{1,300}};)'
 )
 _MULTI_PROVIDER_MODEL_KNOWLEDGE = re.compile(
     rf'(?P<prefix>isKnown:\((?P<model>{_ID})\)=>)'
@@ -3290,17 +3355,19 @@ _MULTI_PROVIDER_UNKNOWN_WINDOW = re.compile(
 # 2.1.301 moves the guard into a helper. The prompt-too-long preemption check
 # also calls the helper, so provider models keep native preemption.
 _MULTI_PROVIDER_UNKNOWN_WINDOW_CALL = re.compile(
-    rf'if\({_ID}\(\)&&!{_ID}\.CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT&&'
-    rf'(?P<helper>{_ID})\({_ID},{_ID}\)\)'
+    rf'if\({_ID}(?:\(\))?&&!{_ID}\.CLAUDE_CODE_DISABLE_UNKNOWN_MODEL_WINDOW_ENFORCEMENT&&'
+    rf'(?P<helper>{_ID})\({_ID}(?:,{_ID})?\)\)'
     rf'return\{{window:{_ID},configured:{_ID},source:"unknown-model"\}}'
 )
 
 
 def _unknown_window_helper(helper: str) -> re.Pattern[str]:
+    # 2.1.337 also exempts a served window that the catalog believes.
     return re.compile(
-        rf'(?P<prefix>function {re.escape(helper)}\((?P<info>{_ID}),{_ID}\)\{{return)'
-        rf'(?P<native>!(?P=info)\.optIn1mHonored&&!{_ID}\((?P=info)\.model\)'
-        rf'&&!{_ID}&&!(?P=info)\.recognized\}})'
+        rf'(?P<prefix>function {re.escape(helper)}\((?P<info>{_ID})(?:,{_ID})?\)\{{return)'
+        rf'(?P<native>!(?:(?P=info)\.optIn1mHonored|{_ID}\((?P=info)\))'
+        rf'&&!{_ID}\((?P=info)\.model\)(?:&&\([^()]{{1,200}}\))?'
+        rf'(?:&&!{_ID})?&&!(?P=info)\.recognized\}})'
     )
 
 
@@ -3386,26 +3453,48 @@ _MULTI_PROVIDER_TOOL_SCHEMA = re.compile(
     rf'(?:isRedescribed:[^;{{}}]{{1,200}},)?)?)'
     rf'deferLoading:(?P<deferred>{_ID})\((?P=tool)\)'
     rf'(?:,loadedThroughToolSearch:[^;{{}}]{{1,200}})?\}}\)\)\)(?P<delimiter>;|,)'
+    # 2.1.337 passes model facts instead of the model, in a block body.
+    rf'|(?P<block_schemas>{_ID})=await Promise\.all\((?P<block_tools>{_ID})\.map\('
+    rf'\((?P<block_tool>{_ID})\)=>\{{let (?P<block_deferred>{_ID})={_ID}\((?P=block_tool)\);'
+    rf'return {_ID}\((?P=block_tool),\{{getToolPermissionContext:(?P<block_context>{_ID})'
+    rf'\.getToolPermissionContext,tools:(?P<block_pool>{_ID}),agents:(?P=block_context)\.agents,'
+    rf'allowedAgentTypes:(?P=block_context)\.allowedAgentTypes,[^;]{{1,1500}}?'
+    rf'deferLoading:(?P=block_deferred)[,}}][^;]{{0,400}}?\}}\)\}}\)\)(?:;|,)'
+)
+# The main loop's request model: the fallback-credit mint model or the
+# configured model.
+_MULTI_PROVIDER_LOOP_MODEL = re.compile(
+    rf"[,{{;](?P<model>{_ID})=(?P<mint>{_ID})\?\?(?P<context>{_ID})\.model,"
+    rf"{_ID}=(?P=mint)===void 0\?"
 )
 _MULTI_PROVIDER_CONTEXT_WINDOW = re.compile(
-    rf'(?P<prefix>function (?P<function>{_ID})\((?P<model>{_ID}),(?P<headers>{_ID})\)'
+    rf'(?P<prefix>function (?P<function>{_ID})\((?P<model>{_ID})(?:,{_ID})?,(?P<headers>{_ID})\)'
     rf'\{{let (?P<override>{_ID})=(?P<override_fn>{_ID})\(\);'
     rf'if\((?P=override)!==void 0\)return (?P=override);)'
     rf'(?P<native>if\((?P<extended>{_ID})\((?P=model),(?P=headers)\)\)'
     rf'return (?P<extended_window>{_ID});return (?P<nested>{_ID})'
-    rf'\((?P=model),(?P=headers)\)\}})'
+    rf'\((?P=model),(?P=headers)\)\}}'
+    # 2.1.337 widens the extended window from the served catalog entry.
+    rf'|if\({_ID}\((?P=model),{_ID},(?P=headers)\)\)\{{[^{{}}]{{1,300}}'
+    rf'maximum_window[^{{}}]{{1,300}}\}}[^{{}}]{{1,300}}\}})'
 )
 _MULTI_PROVIDER_MAX_OUTPUT = re.compile(
     rf'(?P<prefix>function (?P<function>{_ID})\((?P<model>{_ID})\)\{{let '
-    rf'(?P<default>{_ID}),(?P<upper>{_ID}),(?P<normalized>{_ID})='
+    rf'(?P<default>{_ID}),(?P<upper>{_ID}),(?:(?P<assumed>{_ID})=!1,)?(?P<normalized>{_ID})='
     rf'(?P<normalize>{_ID})\((?P=model)\)'
     rf'(?:,{_ID}={_ID}\((?P=model),(?P=normalized)\))?'
     rf'(?:,(?P<limits>{_ID})={_ID}\((?P=normalized)\)\?\.max_output_tokens)?;'
     rf'.{{0,2000}}?let (?P<config>{_ID})='
     rf'(?P<config_fn>{_ID})\((?P=model)\);if\((?P=config)\?\.max_tokens&&'
     rf'(?P=config)\.max_tokens>=4096\)(?P=upper)=(?P=config)\.max_tokens,'
-    rf'(?P=default)=Math\.min\((?P=default),(?P=upper)\);)'
-    rf'(?P<return>return\{{default:(?P=default),upperLimit:(?P=upper)\}}\}})'
+    rf'(?P=default)=Math\.min\((?:(?P=assumed)\?{_ID}:)?(?P=default),(?P=upper)\)'
+    rf'(?:,(?P=assumed)=!1)?;)'
+    # 2.1.337 applies the max_tokens limit learned from API refusals last.
+    rf'(?P<return>(?:let (?P<learned>{_ID})=[^;]{{1,100}};if\((?P=learned)!==void 0\)'
+    rf'(?P=upper)=Math\.min\((?P=upper),(?P=learned)\),'
+    rf'(?P=default)=Math\.min\((?P=default),(?P=upper)\);)?'
+    rf'return\{{default:(?P=default),upperLimit:(?P=upper)'
+    rf'(?:,isAssumed:(?P=assumed))?\}}\}})'
 )
 _MULTI_PROVIDER_ATTRIBUTION = re.compile(
     rf"let (?P<model>{_ID})=(?P<current>{_ID})\(\),(?P<label>{_ID})="
@@ -3452,12 +3541,15 @@ def _install_anthropic_accounts(source: str) -> str:
     if tail is None:
         raise PatchError("numbered Anthropic accounts: native SDK factory changed")
     start = source.rfind("async function ", 0, tail.start())
+    # 2.1.337 destructures the options object in the first statement.
     head = re.match(
-        rf'async function {_ID}\(\{{(?P<args>[^{{}}]+)\}}\)\{{', source[start:]
+        rf'async function {_ID}\(\{{(?P<args>[^{{}}]+)\}}\)\{{'
+        rf'|async function {_ID}\((?P<options>{_ID})\)\{{let\{{(?P<body_args>[^{{}}]+)\}}=(?P=options);',
+        source[start:],
     )
     if head is None:
         raise PatchError("numbered Anthropic accounts: native SDK arguments changed")
-    args = dict(re.findall(rf'(\w+):({_ID})', head['args']))
+    args = dict(re.findall(rf'(\w+):({_ID})', head['args'] or head['body_args']))
     if not {"model", "fetchOverride"} <= args.keys():
         raise PatchError("numbered Anthropic accounts: native SDK arguments absent")
     headers = re.search(
@@ -3472,8 +3564,9 @@ def _install_anthropic_accounts(source: str) -> str:
     )
     user_agent_expression = f'{user_agent["fn"]}()' if user_agent else None
     if headers is None or user_agent is None:
+        # 2.1.337 spreads a conditional header after the generic headers.
         generic = re.search(
-            rf'{_ID}=\{{\.\.\.(?P<generic>{_ID})\(\),\.\.\.{_ID},',
+            rf'{_ID}=\{{\.\.\.(?P<generic>{_ID})\(\),\.\.\.{_ID}(?:,|&&\{{)',
             source[start : tail.start()],
         )
         if generic is not None:
@@ -3505,7 +3598,8 @@ def _install_anthropic_accounts(source: str) -> str:
     if count != 1:
         raise PatchError("numbered Anthropic accounts: model identity changed")
     secrets = re.compile(
-        rf'(function {_ID}\({_ID}\)\{{let (?P<key>{_ID})={_ID}\.replace\(/\^INPUT_/,""\);return )'
+        rf'(function {_ID}\({_ID}\)\{{let (?P<key>{_ID})=(?:{_ID}\.replace\(/\^INPUT_/,""\)'
+        rf'|(?P<raw>{_ID})\.startsWith\("INPUT_"\)\?(?P=raw)\.slice\(6\):(?P=raw));return )'
         rf'(?={_ID}\((?P=key)\)\|\|{_ID}\((?P=key)\)\|\|(?P=key)\.startsWith\("OTEL_"\))'
     )
     source, count = secrets.subn(
@@ -3515,7 +3609,9 @@ def _install_anthropic_accounts(source: str) -> str:
     if count != 1:
         raise PatchError("numbered Anthropic accounts: child secret filter changed")
     fallback = re.compile(
-        rf'(function {_ID}\((?P<model>{_ID}),{_ID}\)\{{)(?=if\({_ID}\(\)\)return\[(?P=model)\];let {_ID}=)'
+        # 2.1.337 reads the guard through a defaulted parameter.
+        rf'(function {_ID}\((?P<model>{_ID}),{_ID}(?:,(?P<guard>{_ID})={_ID}\(\))?\)\{{)'
+        rf'(?=if\((?:{_ID}\(\)|(?P=guard))\)return\[(?P=model)\];let {_ID}=)'
     )
     source, count = fallback.subn(
         lambda m: (
@@ -3561,18 +3657,32 @@ def _replace_multi_provider_thinking_filter(match: re.Match[str]) -> str:
 
 
 def _route_multi_provider_request(match: re.Match[str]) -> str:
+    if (groups := match.groupdict()).get("inline_client"):
+        return (
+            "(([_ccClient,_ccOutbound,_ccOutboundOptions])=>"
+            "_ccClient.beta.messages.create(_ccOutbound,_ccOutboundOptions))"
+            f"(_ccMultiProviderRoute({groups['inline_client']},"
+            f"{groups['inline_request']},{groups['inline_options']}))"
+        )
     client = match.group("client")
     request = match.group("request")
     options = match.group("options")
     return (
         f"let _ccRequest={request},_ccOptions={options},"
         f"[_ccClient,_ccOutbound,_ccOutboundOptions]=_ccMultiProviderRoute({client},"
-        f"_ccRequest,_ccOptions);let {match.group('response')}=await "
+        f"_ccRequest,_ccOptions);let {match.group('response')}={match.group('await') or ''}"
         "_ccClient.beta.messages.create(_ccOutbound,_ccOutboundOptions"
     )
 
 
 def _route_multi_provider_side_query(match: re.Match[str]) -> str:
+    if match.group("open_client"):
+        return (
+            match.group("open") + "(([_ccClient,_ccOutbound,_ccOutboundOptions])=>"
+            "_ccClient.beta.messages.create(_ccOutbound,_ccOutboundOptions))"
+            f"(_ccMultiProviderRoute({match.group('open_client')},"
+            f"{match.group('open_request')},{match.group('open_options')}))"
+        )
     if match.group("retry_client"):
         return (
             'return (([_ccClient,_ccOutbound,_ccOutboundOptions])=>'
@@ -3601,6 +3711,23 @@ def _route_multi_provider_side_query(match: re.Match[str]) -> str:
 
 
 def _route_multi_provider_count_tokens(match: re.Match[str]) -> str:
+    if client := match.group("deadline_client"):
+        request = match.group("deadline_request")
+        signal = match.group("deadline_signal")
+        limit = match.group("deadline_limit")
+        return (
+            "_ccMultiProviderPreflight(_ccEffectiveModel);"
+            f"let {client}=await {match.group('deadline_factory')}({{maxRetries:1,"
+            f'model:_ccEffectiveModel,source:"count_tokens"{match.group("deadline_fields")}}}),'
+            f"{match.group('deadline_betas')}"
+            f"let {request}={{model:{match.group('deadline_normalize')}(_ccEffectiveModel),"
+            f"{match.group('deadline_body')}}},{match.group('deadline_response')}=await "
+            f"{match.group('deadline')}({request},({signal},{limit})=>"
+            "(([_ccClient,_ccOutbound,_ccOutboundOptions])=>"
+            "_ccClient.beta.messages.countTokens(_ccOutbound,_ccOutboundOptions))"
+            f"(_ccMultiProviderRoute({client},{request},{{signal:{signal},"
+            f"timeout:Math.min({client}.timeout,{limit})}},!0)))"
+        )
     request = match.group("request").replace(
         f"{match.group('normalize')}({match.group('model')})",
         f"{match.group('normalize')}(_ccEffectiveModel)",
@@ -3629,19 +3756,25 @@ def _surface_multi_provider_count_tokens_error(match: re.Match[str]) -> str:
     model_pattern = re.compile(
         rf"let (?P<effective>{_ID})=(?P<expression>(?:{_ID}\()?{re.escape(model_arg)}\?\?(?P<default>{_ID})\(\)(?:\))?)"
     )
-    bindings = discover_identifiers(prefix, (model_pattern,))
     callback_try = "async()=>{try{"
     if callback_try not in prefix:
         raise PatchError("multi-provider-sdk: countTokens try scope changed")
-    prefix = prefix.replace(callback_try, "async()=>{let _ccEffectiveModel;try{", 1)
-    # Keep the native local binding. Copy its value into the catch scope.
-    prefix = model_pattern.sub(
-        lambda _: (
-            f"let {bindings['effective']}=_ccEffectiveModel={bindings['expression']}"
-        ),
-        prefix,
-        count=1,
-    )
+    if model_pattern.search(prefix) is None:
+        # 2.1.337 callers resolve the model before the call.
+        prefix = prefix.replace(
+            callback_try, f"async()=>{{let _ccEffectiveModel={model_arg};try{{", 1
+        )
+    else:
+        bindings = discover_identifiers(prefix, (model_pattern,))
+        prefix = prefix.replace(callback_try, "async()=>{let _ccEffectiveModel;try{", 1)
+        # Keep the native local binding. Copy its value into the catch scope.
+        prefix = model_pattern.sub(
+            lambda _: (
+                f"let {bindings['effective']}=_ccEffectiveModel={bindings['expression']}"
+            ),
+            prefix,
+            count=1,
+        )
     response = match.group("response")
     return_suffix = f"return {response}.input_tokens"
     if not prefix.endswith(return_suffix):
@@ -3686,6 +3819,27 @@ def _recognize_multi_provider_model(match: re.Match[str]) -> str:
 
 
 def _filter_multi_provider_tool_schemas(match: re.Match[str]) -> str:
+    if tools := match.group("block_tools"):
+        tool = match.group("block_tool")
+        pool = match.group("block_pool")
+        source = match.string
+        function = source.rfind("async function*", 0, match.start())
+        models = [
+            model
+            for model in _MULTI_PROVIDER_LOOP_MODEL.finditer(
+                source, function, match.start()
+            )
+            if model.group("context") == match.group("block_context")
+        ]
+        if function < 0 or len(models) != 1:
+            raise PatchError("multi-provider-sdk: main loop request model absent")
+        allowed = f"(({tool})=>_ccMultiProviderToolAllowed({models[0].group('model')},{tool}))"
+        # Late tool additions read the pool, as in 2.1.280.
+        return match.group(0).replace(
+            f"{tools}.map(({tool})=>",
+            f"({pool}={pool}.filter{allowed},{tools}={tools}.filter{allowed}).map(({tool})=>",
+            1,
+        )
     tools = match.group("tools")
     tool = match.group("tool")
     if match.group("snapshot_fields"):
@@ -3730,7 +3884,10 @@ def _resolve_multi_provider_max_output(match: re.Match[str]) -> str:
         match.group("prefix")
         + f"let _ccProviderModel=_ccMultiProviderCatalogInfo({model});"
         + f"if(_ccProviderModel){upper}=_ccProviderModel.maxOutputTokens,"
-        + f"{default}=Math.min({default},{upper});"
+        + f"{default}=Math.min({default},{upper})"
+        # The catalog knows provider limits: do not treat them as assumed.
+        + (f",{assumed}=!1" if (assumed := match.group("assumed")) else "")
+        + ";"
         + match.group("return")
     )
 
@@ -4044,6 +4201,18 @@ def _transform_attribution_route(source: str, effective: str) -> str:
     return source
 
 
+def _attribution_prompt_span(text: str, anchor: str) -> tuple[int, int]:
+    """Return the span from the function before ``anchor`` to the next function.
+
+    2.1.337 reads the attribution after the lean prompt's Git text.
+    """
+    declaration = re.compile(rf"(?:async )?function {_ID}\(")
+    position = text.index(anchor)
+    start = list(declaration.finditer(text, 0, position))[-1].start()
+    after = declaration.search(text, position)
+    return start, after.start() if after else len(text)
+
+
 def _thread_modern_attribution(source: str) -> str:
     """Keep native async policy and replay branches in request-local scope."""
     module = next(
@@ -4052,14 +4221,32 @@ def _thread_modern_attribution(source: str) -> str:
         if "# Committing changes with git" in item.source
     )
     text = module.source
-    position = text.index("- Interactive flags (")
-    start = list(re.finditer(rf"(?:async )?function {_ID}\(", text[:position]))[
-        -1
-    ].start()
-    effective = _attribution_match(
-        rf"(?:\{{(?:commit:{_ID},pr:{_ID}|pr:{_ID},commit:{_ID})\}}=|(?:let |,){_ID}=)(?:await )?(?P<name>{_ID})\(\)",
-        text[start:position],
-    ).group("name")
+    start, end = _attribution_prompt_span(text, "- Interactive flags (")
+    lean = text[start:end]
+    candidates = list(
+        re.finditer(
+            rf"(?:\{{(?:commit:{_ID},pr:{_ID}|pr:{_ID},commit:{_ID})\}}|(?:let |,)(?P<result>{_ID}))"
+            rf"=(?:await )?(?P<name>{_ID})\(\)",
+            lean,
+        )
+    )
+    if len(candidates) > 1:
+        # 2.1.337 also reads a flag that leaves out the Git text. Keep the
+        # call whose result supplies the commit trailer.
+        candidates = [
+            candidate
+            for candidate in candidates
+            if candidate.group("result") is None
+            or re.search(
+                rf"(?<![\w$.]){re.escape(candidate.group('result'))}\.commit",
+                lean[candidate.end() :],
+            )
+        ]
+    if len(candidates) != 1:
+        raise PatchError(
+            f"multi-provider attribution: expected one attribution getter, got {len(candidates)}"
+        )
+    effective = candidates[0].group("name")
     modern = re.search(
         rf"function (?P<base>{_ID})\((?P<arg>{_ID})?\)\{{let (?P<pr>{_ID})=(?P<footer>{_ID})\(\),"
         rf"(?P<commit>{_ID})=`Co-Authored-By: \$\{{(?P<label>{_ID})\((?P<model>{_ID}(?:\(\))?)\)\}} <noreply@anthropic\.com>`",
@@ -4110,11 +4297,8 @@ def _thread_modern_attribution(source: str) -> str:
         + f"return {prompt.group('dispatch')}({prompt.group('args')})}})}},isConcurrencySafe"
     )
     for anchor in ("- Interactive flags (", "# Committing changes with git"):
-        position = text.index(anchor)
-        start = list(re.finditer(rf"(?:async )?function {_ID}\(", text[:position]))[
-            -1
-        ].start()
-        prefix = text[start:position]
+        start, end = _attribution_prompt_span(text, anchor)
+        prefix = text[start:end]
         updated = _attribution_replace(
             prefix,
             f"{effective}()",
@@ -4238,7 +4422,8 @@ class _SDKPatchSet(PatchSet):
             "async function ", 0, native_tail.start()
         )
         factory = re.match(
-            rf"async function {_ID}\(\{{[^{{}}]+\}}\)\{{",
+            rf"async function {_ID}\(\{{[^{{}}]+\}}\)\{{"
+            rf"|async function {_ID}\(({_ID})\)\{{let\{{[^{{}}]+\}}=\1;",
             native_tail.string[factory_start:],
         )
         if factory is None:
@@ -4365,7 +4550,9 @@ MULTI_PROVIDER_SDK = _SDKPatchSet(
         re.compile(r'maxRetries:0'),
         re.compile(r'code:"EPROVIDERCREDENTIAL"'),
         re.compile(r'_ccMultiProviderDeniedRequestFields'),
-        re.compile(r'beta\.messages\.countTokens\(_ccOutbound\)'),
+        re.compile(
+            r'beta\.messages\.countTokens\(_ccOutbound(?:,_ccOutboundOptions)?\)'
+        ),
         re.compile(r"https://api\.kimi\.com/coding"),
         re.compile(r"https://api\.z\.ai/api/anthropic"),
         re.compile(r"https://api\.minimax\.io/anthropic"),
@@ -4461,10 +4648,14 @@ _CATPPUCCIN_MACCHIATO: dict[str, tuple[int, int, int]] = {
 
 
 def _syntax_scope_pattern() -> re.Pattern[str]:
+    # 2.1.337 puts repeated colors in shared constants (`["subst",_]`).
     parts: list[str] = []
     for i, (scope, r, g, b) in enumerate(_SYNTAX_DARK_MAP):
-        var = rf"({_ID})" if i == 0 else r"\1"
-        parts.append(rf'\["{re.escape(scope)}",{var}\({r},{g},{b}\)\]')
+        if i == 0:
+            value = rf"({_ID})\({r},{g},{b}\)"
+        else:
+            value = rf"(?:\1\({r},{g},{b}\)|{_ID})"
+        parts.append(rf'\["{re.escape(scope)}",{value}\]')
     return re.compile(r"new Map\(\[" + ",".join(parts) + r"\]\)")
 
 
@@ -4543,7 +4734,7 @@ THINKING_SUMMARIES_NONINTERACTIVE_198 = PatchSet(
             pattern=re.compile(
                 rf'(function {_ID}\((?P<thinking>{_ID}),\{{useExactTools:{_ID},'
                 rf'forwardSubagentText:{_ID},isAsync:{_ID},isNonInteractiveSession:{_ID},'
-                rf'sessionDisplayExplicit:{_ID}(?:,isRemoteWorker:{_ID})?\}}\)\{{if\()'
+                rf'sessionDisplayExplicit:{_ID}(?:,\w+:{_ID})*\}}\)\{{if\()'
             ),
             replacement="",
             identifiers=(
@@ -4630,8 +4821,14 @@ _COMPACT_REGISTRY = re.compile(
     rf"\.map\(\((?P<entry>{_ID})\)=>(?P=entry)\.name\)\}}"
     rf"function (?P=registry)\(\)\{{(?:let {_ID}={_ID}\(\);)?"
     rf"return\[(?={_ID},)"
-    rf"|function (?P<registered>{_ID})\(\)\{{let {_ID}={_ID}\(\)(?:,{_ID}={_ID}\(\))*;return\["
-    rf"(?={_ID},[\s\S]{{1,3000}}?\]\}}{_ID}\((?P=registered)\);)"
+    # 2.1.337 sets loader hooks before the locals, and registers the collector
+    # with an all-tools collector that spreads it.
+    rf"|function (?P<registered>{_ID})\(\)\{{"
+    rf"(?:[\w$.]+=[\w$]+(?:,[\w$.]+=[\w$]+)*;)?"
+    rf"let {_ID}={_ID}\(\)(?:,{_ID}={_ID}\(\))*;return\["
+    rf"(?={_ID},[\s\S]{{1,3000}}?\]\}}"
+    rf"(?:function {_ID}\(\)\{{return\[\.\.\.(?P=registered)\(\),[^{{}}]*\]\}})?"
+    rf"{_ID}\((?P=registered)(?:,{_ID})?\);)"
 )
 
 
@@ -4665,7 +4862,9 @@ COMPACT_SESSION = PatchSet(
             re.compile(
                 r'(([\w$]+(?:\.object)?)\(\{oldTodos:[\w$]+\(\)\.describe\('
                 r'"The todo list before the update"\),newTodos:[\w$]+\(\)\.describe\('
-                r'"The todo list after the update"\)\}\)\),)(?=(?P<todo>[\w$]+)=([\w$]+)\(\{name:)'
+                r'"The todo list after the update"\)\}\)\),)'
+                # 2.1.337 puts a registryToolId before each tool's name.
+                r'(?=(?P<todo>[\w$]+)=([\w$]+)\(\{(?:registryToolId:"[^"]*",)?name:)'
             ),
             _define_compact_tool,
         ),
@@ -4705,7 +4904,10 @@ COMPACT_SESSION = PatchSet(
         ),
     ),
     verify_absent=(
-        re.compile(r'The todo list after the update"\)\}\)\),[\w$]+=[\w$]+\(\{name:'),
+        re.compile(
+            r'The todo list after the update"\)\}\)\),[\w$]+=[\w$]+\(\{'
+            r'(?:registryToolId:"[^"]*",)?name:'
+        ),
         _COMPACT_REGISTRY,
         # not double-applied: the injected early-return is never immediately followed
         # by a second copy of itself
@@ -4778,13 +4980,16 @@ MODEL_SESSION_ONLY = PatchSet(
         ),
         Patch(
             name="remove-model-picker-default-action",
+            # 2.1.337 passes onSelect as an inline closure, adds a busy check to the
+            # guard, and moves showFastModeNotice into a spread before the handlers.
             pattern=re.compile(
-                rf'(onSelect:{_ID},)onSetDefault:\({_ID}\)=>'
-                rf'\{{(?:if\({_ID}\({_ID}\)!==null\)return;)?{_ID}\.current=!0\}},'
-                rf'(?=onCancel:{_ID},isStandaloneCommand:!0,(?:skipSettingsWrite:!0|showFastModeNotice:))'
+                rf'(?<=,)onSetDefault:\({_ID}\)=>'
+                rf'\{{(?:if\((?:{_ID}\|\|)?{_ID}\((?:{_ID}\({_ID}\)|{_ID})\)!==null\)return;)?'
+                rf'{_ID}\.current=!0\}},'
+                rf'(?=onCancel:{_ID},isStandaloneCommand:!0(?:,skipSettingsWrite:!0|,showFastModeNotice:|\}}))'
             ),
             replacement=(
-                r'\1headerText:"Switch between Claude models. Your pick applies to this session only. '
+                'headerText:"Switch between Claude models. Your pick applies to this session only. '
                 'For other/previous model names, specify with --model.",'
             ),
         ),
@@ -4857,6 +5062,41 @@ WORKTREE_NESTED_GIT_TEXT = PatchSet(
     verify_present=(re.compile(re.escape(f"if({_GIT_NAMED_JS}.test(")),),
     verify_absent=(re.compile(r"if\(/git/i\.test\("),),
     min_version=(2, 1, 301),
+    # 2.1.337 replaces this check with a word-shaped regex (see the variant
+    # below); the `/git/i.test(` anchor and its message are gone there.
+    max_version=(2, 1, 337),
+    requires_version=True,
+)
+
+# 2.1.337 rewrites the guard. Nested shell text (the arguments after a -c style
+# flag of a shell, or the whole text for a pipe or heredoc into one) is refused
+# only when one regex finds git as a command word. The 2.1.301 re-parse of the
+# nested text and its depth limit no longer exist, so this regex is the whole
+# check. It is looser than the policy above: it permits git.sh, a quoted "git",
+# a hostname-like word outside a URL (cut down to git by ${x%.a.b} at runtime),
+# and ssh git.example.com. Replace it with the policy regex. The pattern ties the
+# definition to the use in the "text naming git" refusal, which comes first in
+# the module.
+_UPSTREAM_GIT_WORD_JS = r"/\bgit(?:\.exe|\.real|-[a-z][\w-]*)?(?=[\s;&|<>()]|$)/i"
+
+WORKTREE_NESTED_GIT_TEXT_337 = PatchSet(
+    name="worktree-nested-git-text",
+    patches=(
+        Patch(
+            name="match-git-as-a-name-in-nested-shell-text",
+            pattern=re.compile(
+                rf"(?P<use>(?<![\w$])(?P<regex>{_ID})\.test\({_ID}\)\}}\)\}}\)\)"
+                rf'return {_ID}\("hands text naming git to a shell",'
+                r".{0,20000}?)"
+                rf"(?<![\w$])(?P=regex)={re.escape(_UPSTREAM_GIT_WORD_JS)}(?=[;,])",
+                re.DOTALL,
+            ),
+            replacement=lambda m: f"{m['use']}{m['regex']}={_GIT_NAMED_JS}",
+        ),
+    ),
+    verify_present=(re.compile(re.escape(f"={_GIT_NAMED_JS}")),),
+    verify_absent=(re.compile(re.escape(_UPSTREAM_GIT_WORD_JS)),),
+    min_version=(2, 1, 337),
     requires_version=True,
 )
 
@@ -4916,8 +5156,8 @@ def default_patch_sets(version: Version | None) -> list[PatchSet]:
             else []
         ),
         *(
-            [WORKTREE_NESTED_GIT_TEXT]
-            if WORKTREE_NESTED_GIT_TEXT.applies_to(version)
-            else []
+            patch_set
+            for patch_set in (WORKTREE_NESTED_GIT_TEXT, WORKTREE_NESTED_GIT_TEXT_337)
+            if patch_set.applies_to(version)
         ),
     ]

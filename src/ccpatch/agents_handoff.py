@@ -137,7 +137,8 @@ def _native_handoff(match: re.Match[str]) -> str:
     handoffs = list(
         re.finditer(
             rf'let {_ID}={_ID}\({_ID}\),(?P<extra>{_ID})=(?P<forward>{_ID})\({_ID}\);'
-            rf'if\({_ID}\("tengu_bg_leftarrow_inprocess",!0\)\)try\{{return await '
+            rf'if\({_ID}\("tengu_bg_leftarrow_inprocess",!0\)\)'
+            rf'(?:\{{let [^{{}};]{{0,200}};(?:{_ID}\([^{{}};]{{0,50}}\);)*)?try\{{return await '
             rf'{_ID}\({_ID},{_ID},\{{dispatchDefaults:{_ID},dispatchExtraArgs:(?P=extra),'
             rf'.{{0,700}}?args:\["agents",\.\.\.(?P=extra),\.\.\.{_ID}\({_ID}\)\]',
             source,

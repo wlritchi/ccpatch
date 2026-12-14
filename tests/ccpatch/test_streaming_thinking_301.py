@@ -13,11 +13,13 @@ _MOUNT = STREAMING_THINKING.patches[3]
 # the provider slot from index 39 to index 41.
 _VIEW_288 = (
     'function ste(l){let u=w(44),m,p,h;if(u[0]!==l)({source:m,hidePlaceholder:p,...h}=l);'
+    'const ue=K?.stream??null,Ne=1;'
     'let gt;if(u[39]!==$e)gt=r(jTt.Provider,{value:ue,children:[$e,qe,pt]}),'
     'u[39]=$e,u[43]=gt;else gt=u[43];return gt}'
 )
 _VIEW_301 = (
     'function yde(u){let d=w(46),m,f,h;if(d[0]!==u)({source:m,hidePlaceholder:f,...h}=u);'
+    'const Le=H?.stream??null,Ne=1;'
     'let Je;if(d[41]!==Ze)Je=r(yzt.Provider,{value:Le,children:[nt,at,Ze]}),'
     'd[41]=Ze,d[45]=Je;else Je=d[45];return Je}'
 )

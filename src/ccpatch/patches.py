@@ -2425,8 +2425,16 @@ def background_provider_environment(version: Version | None) -> PatchSet:
     # are known to patch.
     if version is not None and version <= (2, 1, 280):
         return patch_set
+    # 2.1.337 reimplemented the background environment: the snapshot reads the
+    # hybrid launch values, state.json keeps an allowlist without credentials,
+    # each dispatch sends the endpoint and its companion variables, and a
+    # credential travels only as a pin that the daemon must already hold
+    # (`check-credential`). 21 of the 46 patches find no anchor there, and the
+    # transient handoff does not fit the pin model without a new design.
     return replace(
-        patch_set, patches=(*patch_set.patches, *_PROVIDER_ENV_SOCKET_DISPATCH)
+        patch_set,
+        patches=(*patch_set.patches, *_PROVIDER_ENV_SOCKET_DISPATCH),
+        max_version=(2, 1, 337),
     )
 
 

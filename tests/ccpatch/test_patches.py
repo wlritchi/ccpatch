@@ -39,6 +39,10 @@ def test_carried_patches_fail_loudly_on_unrecognized_source(
     assert len(selected) == expected
     assert selected[7] is THINKING_SUMMARIES_NONINTERACTIVE_198
     for patch_set in selected:
+        if patch_set.name == "background-provider-environment":
+            # 2.1.337 reimplemented the background environment.
+            assert patch_set.applies_to(version) is (version < (2, 1, 337))
+            continue
         assert patch_set.max_version is None
         assert patch_set.applies_to(version)
     with pytest.raises(PatchError, match="ungate-thinking-display-default"):

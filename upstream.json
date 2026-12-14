@@ -1,21 +1,21 @@
 {
-  "version": "2.1.301",
+  "version": "2.1.337",
   "sources": {
     "x86_64-linux": {
       "platform": "linux-x64",
-      "hash": "sha512-JNe0VzIuXdaBrtlh+fY2SX5AQLDf8BDfIKrylOWK528AZ/aAq2bJt4SBkPikZ0CvecUbL0YN22Xe7eltAWCJGg=="
+      "hash": "sha512-Wce/AADPVSsX4txVsbtajQ8dHgqUZo5JP6DskT91BUHEMsnzlO4oodZMXpc8skllMfIdj6s3sd6ClGQ6ebnOAg=="
     },
     "aarch64-linux": {
       "platform": "linux-arm64",
-      "hash": "sha512-vMA8QVkLBqO8fZLaCecONZhatIRtoieIwCZ8npn8b0UvinZz40i5PhBIQ52fvhnZYdX16wFdTzhij3iL1RRL7w=="
+      "hash": "sha512-qsDicYqT3y0KDVh2mIJ0fqRDC/We1cHG9dPAEcL4lf0VqnETKIQT1BBePi0VzP75EbcROI0sZckPNVsDKIn2Mg=="
     },
     "aarch64-darwin": {
       "platform": "darwin-arm64",
-      "hash": "sha512-A4OcibtminZ9KlXX4ce/yhPVdPKWnJ6nK5vNGBdP1uPMp68KryG++C/J12EUeW9FvEhvwnHKX86eG9TkJkPcpg=="
+      "hash": "sha512-7cFftiaL0zheWdlM9h04yR2Zg437tc3990hrKCSdu4FU9qJowg1ZRzqCKdGMJZaP9k7kFIswltBHDoNk3iDAXQ=="
     },
     "x86_64-darwin": {
       "platform": "darwin-x64",
-      "hash": "sha512-rMr/61VZ6nSY2BYaa8BrjmUGq6MyFFW7wzeGIiwEKueUqOYHc8f5CRvau8H9W5pjw7gIEY1kzSMLRV4PIWbg1g=="
+      "hash": "sha512-J3yNExF9wP3Ob78Hn+hJSw3kiDsiDj8k5pbnG9LRlNb2ukFMka5r3c4jPfgWps/9Drh94bh1u3YZCX7blIy7OA=="
     }
   },
   "stock": {

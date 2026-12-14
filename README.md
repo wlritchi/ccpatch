@@ -155,11 +155,11 @@ wrapped `-p` run fails with an unknown-option error; set
 ## Nix integration
 
 Consumers can pin an immutable release tag, for example
-`github:wlritchi/ccpatch/v2.1.301-ccpatch.4`, once that release is published. The
+`github:wlritchi/ccpatch/v2.1.337-ccpatch.1`, once that release is published. The
 lockfile records the exact commit. A release tag versions the patcher, proxy,
 launcher, and upstream binary together. Never move an existing release tag;
 increment the `ccpatch` revision for another release of the same Claude version.
-The Python package uses the corresponding PEP 440 version `2.1.301.post4`.
+The Python package uses the corresponding PEP 440 version `2.1.337.post1`.
 
 Use `packages.${system}.default` directly, or use `lib.mkPackages pkgs` or
 `overlays.default` to build with the consumer's package set. Consumers of the
@@ -302,7 +302,9 @@ more labels, such as `https://git.example.com/`. A bare `git`, a path to git,
 `git-*` commands, `GIT_*` variables, `.git`, `git.exe`, and a hostname outside a
 URL, such as `ssh git.example.com`, are still refused, as is a `git` path
 segment in a URL, such as `/repos/o/r/git/refs`. The upstream analysis of the
-nested text still runs.
+nested text still runs. On 2.1.337 upstream checks the nested text with one
+regular expression instead; the patch replaces that expression with the same
+rule.
 
 ## Additional Anthropic accounts
 
@@ -328,6 +330,9 @@ not through the OpenAI proxy or `ANTHROPIC_BASE_URL`.
 The selected account is retained in responses and resumed sessions. Background
 agents receive the numbered tokens through the authenticated transient provider
 handoff, not saved job state. Ordinary tool child processes do not inherit them.
+On Claude Code 2.1.337 the handoff is not applied: upstream reimplemented the
+background environment, and a background agent receives only what stock Claude
+Code sends it, which does not include the numbered tokens.
 Missing or expired tokens do not cause fallback to the primary account or another
 numbered account. Replace expired tokens yourself; this route does not refresh
 them or rotate accounts automatically.
@@ -517,7 +522,7 @@ It does not modify the messages already loaded in a running Claude process.
 
 ## Retraction archives
 
-For Claude Code 2.1.274, 2.1.280, 2.1.288, and 2.1.301, retractions remove messages from active conversation
+For Claude Code 2.1.274, 2.1.280, 2.1.288, 2.1.301, and 2.1.337, retractions remove messages from active conversation
 state as before, but retain local archive copies. The patch covers terminal
 retractions, SDK persistence eviction, and text-continuation replacement. Tool
 cancellation and fallback behavior are unchanged. This does not undo tool side
@@ -530,7 +535,7 @@ record. When the persisted and live versions differ, `livePayloadJson` also
 retains the live version. There is no top-level `uuid` or nested message object:
 upstream deletion code must not mistake an archive for the original message.
 
-Stock 2.1.274, 2.1.280, 2.1.288, and 2.1.301 ignore these records when loading conversation context and
+Stock 2.1.274, 2.1.280, 2.1.288, 2.1.301, and 2.1.337 ignore these records when loading conversation context and
 keep them during local transcript compaction. Newer versions remain selected and
 fail patching if required anchors change; other Claude versions and external
 transcript tools have not been validated. Forks

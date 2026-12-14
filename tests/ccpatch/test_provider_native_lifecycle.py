@@ -28,6 +28,8 @@ from ccpatch.patches import (
     _provider_key_sources,
     _provider_serialized_keys,
     _replace_provider_snapshot,
+    background_provider_environment,
+    parse_version,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -123,7 +125,19 @@ def _startup_binary() -> str:
     binary = os.environ.get("CCPATCH_STARTUP_BINARY")
     if not binary:
         pytest.skip("set CCPATCH_STARTUP_BINARY to a patched native executable")
-    return str(Path(binary).resolve())
+    path = str(Path(binary).resolve())
+    reported = subprocess.run(  # noqa: S603 - explicit opt-in test binary
+        [path, "--version"],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env={**os.environ, "DISABLE_AUTOUPDATER": "1"},
+        check=True,
+    ).stdout
+    version = parse_version(reported)
+    if not background_provider_environment(version).applies_to(version):
+        pytest.skip(f"background-provider-environment does not apply to {reported}")
+    return path
 
 
 def _startup_env(home: Path) -> dict[str, str]:

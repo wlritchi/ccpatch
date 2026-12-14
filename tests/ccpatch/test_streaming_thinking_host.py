@@ -28,6 +28,7 @@ def test_thinking_renders_before_block_completion(tmp_path: Path) -> None:
     first_seen = threading.Event()
     second_seen = threading.Event()
     stopped = threading.Event()
+    streamed = threading.Event()
     errors: list[str] = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -57,6 +58,7 @@ def test_thinking_renders_before_block_completion(tmp_path: Path) -> None:
                     ).encode()
                 )
                 return
+            streamed.set()
             self.send_header('Content-Type', 'text/event-stream')
             self.end_headers()
 
@@ -200,24 +202,28 @@ def test_thinking_renders_before_block_completion(tmp_path: Path) -> None:
     output = bytearray()
     start = time.monotonic()
     typed_at: float | None = None
-    submitted = False
+    entered_at: float | None = None
     try:
         assert process.stdin is not None
         assert process.stdout is not None
-        while time.monotonic() - start < 45:
+        while time.monotonic() - start < 60:
             if typed_at is None and time.monotonic() - start > 4:
                 process.stdin.write(b'Think briefly then say done.')
                 process.stdin.flush()
                 typed_at = time.monotonic()
             # Send Enter separately so the terminal does not treat it as pasted text.
+            # A large patched graph can take longer than the typing delay to accept
+            # a submission, so send Enter again until the request arrives.
+            now = time.monotonic()
             if (
                 typed_at is not None
-                and not submitted
-                and time.monotonic() - typed_at > 1
+                and not streamed.is_set()
+                and now - typed_at > 1
+                and (entered_at is None or now - entered_at > 3)
             ):
                 process.stdin.write(b'\r')
                 process.stdin.flush()
-                submitted = True
+                entered_at = now
             if select.select([process.stdout], [], [], 0.1)[0]:
                 block = os.read(process.stdout.fileno(), 65536)
                 if not block:

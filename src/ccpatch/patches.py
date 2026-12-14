@@ -2425,11 +2425,9 @@ def background_provider_environment(version: Version | None) -> PatchSet:
     # are known to patch.
     if version is not None and version <= (2, 1, 280):
         return patch_set
-    # 2.1.337 reimplemented the background environment: the snapshot reads the
-    # hybrid launch values, state.json keeps an allowlist without credentials,
-    # each dispatch sends the endpoint and its companion variables, and a
-    # credential travels only as a pin that the daemon must already hold
-    # (`check-credential`). 21 of the 46 patches find no anchor there, and the
+    # Upstream 2.1.337 sends a background credential only as a pin that the
+    # daemon must already hold (`check-credential`), and keeps credentials out
+    # of state.json. Many patches here find no anchor in that code, and the
     # transient handoff does not fit the pin model without a new design.
     return replace(
         patch_set,
@@ -5076,15 +5074,13 @@ WORKTREE_NESTED_GIT_TEXT = PatchSet(
     requires_version=True,
 )
 
-# 2.1.337 rewrites the guard. Nested shell text (the arguments after a -c style
-# flag of a shell, or the whole text for a pipe or heredoc into one) is refused
-# only when one regex finds git as a command word. The 2.1.301 re-parse of the
-# nested text and its depth limit no longer exist, so this regex is the whole
-# check. It is looser than the policy above: it permits git.sh, a quoted "git",
-# a hostname-like word outside a URL (cut down to git by ${x%.a.b} at runtime),
-# and ssh git.example.com. Replace it with the policy regex. The pattern ties the
-# definition to the use in the "text naming git" refusal, which comes first in
-# the module.
+# Upstream 2.1.337 refuses nested shell text (the arguments after a -c style
+# flag of a shell, or the whole text for a pipe or heredoc into one) only when
+# this one regex finds git as a command word. The regex is looser than the
+# policy above: it permits git.sh, a quoted "git", a hostname-like word outside
+# a URL, and ssh git.example.com. The patch replaces it with the policy regex.
+# The pattern ties the definition to its use in the "text naming git" refusal,
+# which comes first in the module.
 _UPSTREAM_GIT_WORD_JS = r"/\bgit(?:\.exe|\.real|-[a-z][\w-]*)?(?=[\s;&|<>()]|$)/i"
 
 WORKTREE_NESTED_GIT_TEXT_337 = PatchSet(

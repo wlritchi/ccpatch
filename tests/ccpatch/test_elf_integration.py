@@ -284,11 +284,9 @@ def test_patched_binary_help_initializes_on_opt_in_host() -> None:
     blob = parse_blob(load_container(path.read_bytes()).read_blob())
     source = b"\n".join(module.contents for module in blob.modules)
     version_match = re.search(rb'VERSION:"2\.1\.(\d+)"', source)
-    if (
-        version_match is None
-        or not 174 <= int(version_match[1])
-        or b"providerEnvVersion:3" not in source
-    ):
+    release = int(version_match[1]) if version_match else 0
+    # background-provider-environment adds the marker; it stops at 2.1.337.
+    if release < 174 or (release < 337 and b"providerEnvVersion:3" not in source):
         pytest.fail(
             "CCPATCH_TEST_PATCHED_BINARY must be fully patched Claude Code 2.1.174 or newer"
         )

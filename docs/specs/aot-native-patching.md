@@ -19,7 +19,7 @@ What does one native patch cost per upstream release? Targets, in order:
 All evidence is static analysis of the npm platform packages. The analysis
 did not run an upstream binary.
 
-## Findings so far (linux-x64)
+## Findings: linux-x64
 
 ### How compiled code refers to a string constant
 
@@ -208,13 +208,195 @@ builds.
 
 ### Coverage
 
-The patcher refuses to write unless each read either has its own get-by-id
-call, or branches to the site-number load of a patched call. Results (no
+A third flag, `tengu_harbor` (`channels-enabled`, patch `channelizer`), was
+added with no change to the method. Its name has one more use:
+`await eR("tengu_harbor")` passes the name to a refresh function and reads no
+value. The patcher sorts each string load into one of three kinds:
+
+- a read that has its own get-by-id call;
+- a read whose path branches to the site-number load of a patched call;
+- another use, whose first call after the string load is neither the flag body
+  (the callee of the resolved reads) nor the generic call stub.
+
+It refuses to write if a read of the first two kinds has no patched call. It
+reports other uses and leaves them alone. Results for the three flags (no
 change to the tools between releases):
 
 | Build        | 2.1.339 (v5) | 2.1.346 (v5) | 2.1.347 (v6) |
 | ------------ | ------------ | ------------ | ------------ |
-| linux-x64    | 5 edits      | 5 edits      | 5 edits      |
-| linux-arm64  | 5 edits      | 5 edits      | 5 edits      |
-| darwin-arm64 | 5 edits      | 5 edits      | 5 edits      |
-| darwin-x64   |              | 5 edits      |              |
+| linux-x64    | 8 edits      | 8 edits      | 8 edits      |
+| linux-arm64  | 8 edits      | 8 edits      | 8 edits      |
+| darwin-arm64 | 8 edits      | 8 edits      | 8 edits      |
+| darwin-x64   |              | 8 edits      |              |
+
+In each build: 3 edits for the gate, 2 for the threshold, 3 for
+`tengu_harbor`, and 1 other use (the refresh).
+
+## Other anchors and primitives
+
+These were found during the spike. The patcher does not use them yet.
+
+- **Property names of inline-cache sites.** `NamesOfSites` holds, for each
+  site with cached answers, the identifier number of its property name. The
+  site number in `edi`/`x9` is an instance offset into that table
+  (`namesOfSitesByDistance` in `runtime/AOTInstance.cpp`). So the name of each
+  get-by-id site can be decoded. All flag-value sites decode to `value`, and
+  the site inside the flag client getter decodes to `client`. This gives
+  anchors to patches that have only property names (`isTranscriptMode`,
+  `channelsEnabled`, `showThinkingSummaries`). A property name is less unique
+  than a flag name, so such a locator needs a second anchor nearby. Decoded on
+  Linux. Darwin images are position independent and pack the string headers
+  differently; that decoder is not written.
+- **Export names.** Modules that are imported dynamically keep their export
+  names (`getFeatureValue_CACHED_MAY_BE_STALE`, `runDaemonWorker`; about 1,100
+  in 2.1.337). `moduleExports` maps a name to a static slot. Going from the
+  slot to the compiled function needs more tables (statics, closure words).
+  This was not done.
+- **Swap an existing string.** A string load is `mov r32, <cell>`. Changing
+  the immediate to the cell of another string that is already in the image is
+  a same-length edit. Example: `"arbiter"` → `"arbiterWithLocalFallback"`,
+  both in the image. Short literals that are compared inline (`"off"` as
+  `0x66666f`) are immediates of the compare instead, with no cell.
+- **Code caves.** x86-64 code has 18,446 runs of `hlt` padding (174 KB). About
+  4,000 of them are 16–64 bytes, spread across the code. A jump to a cave can
+  hold a few new instructions if they make no call: a call needs frame maps and
+  fault sites, so it cannot be added. arm64 has almost no padding (38 runs of
+  16 bytes or more).
+
+## Answers
+
+### (a) Repacking the multi-segment layout
+
+A same-length byte patch needs no repack. The code is mapped from the file,
+nothing hashes it, and no table holds a copy of the patched bytes. Only the
+file offset of each edit is necessary. The patcher computes it from the
+`BUNAOT01` header (image file offset + `codeOffset` + code offset). ELF program
+headers, section headers, the graph and the compiled-program record are not
+touched. So the `ElfContainer` limitation does not block this kind of patch.
+
+A patch that grows data is a different problem:
+
+- A longer or new string must go in `Text`. Its word, its hash
+  (`hashesOfPlacedConstants`) and, for strings with headers, a 24-byte header
+  with an absolute character address (non-PIE Linux) must change. `Text` has
+  no free space. Growing it moves every later section, so every offset in the
+  header and every absolute address in `StringHeaders` must change.
+- New code needs entries in `Functions`, `FunctionStarts`, `CodeGranules`,
+  `FrameMaps`, `FaultSites` and `SideTables`, which the collector and the
+  exception unwinder read. A wrong entry crashes the process during a
+  collection or an exception. This is a re-implementation of the image linker.
+- Growing the image grows the `.bun` program header and its three `PT_LOAD`s.
+  `ElfContainer` would need to support the multi-segment layout and the extra
+  section headers.
+
+A shorter string fits in place (new length in the word, new hash), but no
+current patch needs one.
+
+### (b) Locating the target without manual reverse engineering
+
+For a flag read, the locator does it with no manual work:
+
+1. Find the string cell number of the flag name in `StringConstants` and
+   `Text`.
+2. Find each `mov <reg>, <cell>` followed by a call of a string stub. The stub
+   is recognized by its code.
+3. From each load, find the first get-by-id call (`edi`/`x9` = site), or the
+   branch to one.
+4. Find every get-by-id call with that site number. Site numbers are global.
+5. Run the completeness check above, then make a same-length edit.
+
+It ran unchanged on 10 builds (3 releases × 3 platforms, plus darwin-x64),
+except for one header fix for format version 6. Each architecture needs its
+own decoder (x86-64 and arm64 patterns). The OS changes only constants (the
+string cell offset, the string-header encoding).
+
+Other kinds of patch do not have a locator:
+
+- A literal or a condition in a function (7 of ccpatch's 88 patches) needs the
+  function first. For most of them the only anchors are property names (see
+  above) or common strings. Each one needs its own pattern, written by reading
+  the machine code, and the compiler can inline or split the function
+  differently in the next release or on the next platform.
+- New logic (77 of 88 patches) has no native form.
+
+### (c) arm64 and Darwin
+
+- arm64 needs a second set of patterns (done for flag reads). The arm64 forms
+  are stricter (`movz` and `movk` always), and the forced values are single
+  instructions.
+- Darwin needs a new ad-hoc signature after the patch and loses the Developer
+  ID identity (macOS asks for permissions again). Darwin images are position
+  independent; for flag reads this changes nothing.
+- The compiler's inlining and block layout differ between x86-64 and arm64, so
+  a pattern written by hand for one does not carry over.
+
+## Coverage of ccpatch's patch sets
+
+Classification of the 88 `Patch` objects that `default_patch_sets(2.1.301)`
+applies (plus the custom `retraction-archive` set):
+
+| Kind                                 | Patches | Native form                                                   |
+| ------------------------------------ | ------- | ------------------------------------------------------------- |
+| Flag read forced to a value          | 2       | Automatic (this spike): `tengu_quiet_lantern`, `tengu_harbor` |
+| Flag read that reads an env var      | 1       | Fixed value only (`tengu_bg_low_mem_mb`)                      |
+| Literal or condition                 | 7       | Manual reverse engineering per release and platform           |
+| Longer string                        | 1       | Needs string-table growth (`worktree-nested-git-text`)        |
+| New logic, calls, strings or modules | 77      | None without Bun's compiler                                   |
+| Verification only                    | 1       | None needed                                                   |
+
+About 7 of the new-logic patches could move to the proxy or to launcher flags
+(see option B in [aot-upstream-builds.md](aot-upstream-builds.md)).
+
+## Cost estimate
+
+Evidence:
+
+- **Image format.** Bun's WebKit fork changed the format from 4 to 5
+  (2026-11-12 to 2026-11-14) and from 5 to 6 (by 2026-12-08). Claude Code took
+  version 6 in 2.1.347, 8 days after its first AOT release. The fork's AOT
+  directory gets large commits on most days.
+- **Releases.** Upstream published 2.1.339, 340, 341, 345, 346 and 347 in 8
+  days. Each one moves every function (the indexes of 287k–308k functions
+  shift by thousands).
+- **Locator stability.** Over those releases the flag-read idioms, the stub
+  patterns and the instance layout did not change. The only fix was the header
+  offset for version 6 (one line, under an hour with the fork's header at
+  hand).
+- **Mistakes.** Two locator bugs were found while extending the tools: the
+  arm64 backward-branch bug (it would have patched unrelated code), and an
+  x86-64 off-by-one at the end of a function (it refused a valid build). The
+  first one shows that a wrong match does not fail by itself.
+
+Estimate per upstream release, for the flag-read patches only:
+
+| Work                                                     | Effort                                             |
+| -------------------------------------------------------- | -------------------------------------------------- |
+| Run the locator on 4 platforms                           | Minutes, automatic                                 |
+| Format or stub-pattern change in Bun's fork              | 1–4 hours when it happens; seen once in 6 releases |
+| Host smoke test (Linux); Mac test of the re-signed build | As now for ccpatch, plus a Mac for Darwin          |
+| A flag read that upstream inlines into a new shape       | Unknown; manual reading of machine code            |
+
+Estimate for each literal or condition patch: a first location by hand of
+about a day per platform, then a pattern that can break at each release. The
+basis is this spike: the format and conventions took most of a day, and one
+target with a string anchor then took minutes. With 7 such patches on 4
+platforms, a break in some release is likely.
+
+Estimate for the remaining 77 patches: not possible natively.
+
+## Status of validation
+
+- Static checks only so far. Patched copies of the linux-x64 2.1.346 and
+  2.1.347 executables were written, and each edit decodes to the planned
+  instruction.
+- No patched or stock upstream executable has been run in this spike.
+  Validation on the host (start, a `-p` run against a mock server, and a check
+  that the patched sites execute) waits for the user's permission.
+
+## Tools
+
+The scripts are in the session's scratch directory, not in the repository:
+`aot_image.py` (header), `aot_strings.py` (strings), `aotlib.py`, `locate.py`
+(x86-64), `arm_locate.py` (arm64), `npatch.py` (the patcher, with the
+completeness check), `sitename.py` (site property names) and `caves.py`. They
+read the executable with `mmap` and never run it.

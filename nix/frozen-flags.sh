@@ -109,6 +109,19 @@ ccpatch_frozen_flags_binary_status() {
   printf '%s\n' "$ccpatch_frozen_flags_result"
 }
 
+# Print the first variable of the caller's environment that stops the flag
+# fetch. A start does not remove the user's own opt-out to fetch a snapshot;
+# only the explicit 'ccpatch-flags refresh' does.
+ccpatch_frozen_flags_opted_out() {
+  for ccpatch_frozen_flags_name in DISABLE_TELEMETRY DO_NOT_TRACK \
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC DISABLE_GROWTHBOOK CLAUDE_CODE_DISABLE_FEATURE_FLAGS; do
+    if [ -n "${!ccpatch_frozen_flags_name:-}" ]; then
+      printf '%s\n' "$ccpatch_frozen_flags_name"
+      return 0
+    fi
+  done
+}
+
 # Fetch a new snapshot: run the binary without the variables that stop the
 # fetch. `-p ""` exits before it sends a model request.
 ccpatch_frozen_flags_fetch() {
@@ -182,6 +195,11 @@ ccpatch_frozen_flags_configure() {
   # Only a fetch sets the snapshot time; the merge does not.
   if [ ! -f "$ccpatch_frozen_flags_config" ] ||
     [ -z "$(ccpatch_frozen_flags_snapshot_at "$ccpatch_frozen_flags_config")" ]; then
+    ccpatch_frozen_flags_opt_out=$(ccpatch_frozen_flags_opted_out)
+    if [ -n "$ccpatch_frozen_flags_opt_out" ]; then
+      ccpatch_frozen_flags_note "no flag snapshot in $ccpatch_frozen_flags_config. $ccpatch_frozen_flags_opt_out is set, so the wrapper does not fetch one; run 'ccpatch-flags refresh' to fetch one"
+      return 0
+    fi
     ccpatch_frozen_flags_note "no flag snapshot in $ccpatch_frozen_flags_config; fetching one"
     ccpatch_frozen_flags_fetch "$1"
     @rm@ -f "$ccpatch_frozen_flags_marker_file"

@@ -231,7 +231,11 @@ wrapper does these steps before each start:
    in a throwaway config directory to make sure that the release reads the
    cache (about 5 seconds). It keeps the result in
    `$XDG_STATE_HOME/ccpatch/frozen-flags/probes`.
-2. If the config directory has no flag snapshot, it fetches one.
+2. If the config directory has no flag snapshot, it fetches one. If your
+   environment already has `DISABLE_TELEMETRY`, `DO_NOT_TRACK`,
+   `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`, `DISABLE_GROWTHBOOK` or
+   `CLAUDE_CODE_DISABLE_FEATURE_FLAGS`, it does not fetch. It prints a warning
+   and starts without overrides; run `ccpatch-flags refresh` to fetch.
 3. It merges the overrides into the cache.
 4. It exports the two variables. The background daemon, its spare sessions, and
    its workers inherit them from the client that starts the daemon.
@@ -258,7 +262,9 @@ shells read.
 
 - `ccpatch-flags refresh` fetches the current flags and merges the overrides
   again. Run it when the wrapper says that the snapshot is old (after 14 days;
-  set `CCPATCH_FROZEN_FLAGS_MAX_AGE_DAYS`, `0` turns the warning off).
+  set `CCPATCH_FROZEN_FLAGS_MAX_AGE_DAYS`, `0` turns the warning off). The
+  fetch removes the variables above from its own environment, so it fetches
+  also when you set them.
 - `ccpatch-flags status` shows the snapshot age and each override with its
   cached value.
 - `ccpatch-flags check` runs the release check again.

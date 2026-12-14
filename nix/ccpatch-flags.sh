@@ -12,6 +12,8 @@ Usage: ccpatch-flags <command>
 
 Commands:
   refresh  Fetch the current remote flags, then merge CCPATCH_FROZEN_FLAGS_FILE.
+           The fetch runs without DISABLE_TELEMETRY, DO_NOT_TRACK,
+           CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC and the flag kill switches.
   status   Show the snapshot age and each override with its cached value.
   check    Check again that this Claude Code release reads the flag cache.
 

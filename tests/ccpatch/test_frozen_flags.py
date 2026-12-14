@@ -280,6 +280,23 @@ def test_first_use_fetches_a_snapshot(env: Env) -> None:
     assert fetch["gb"] is None
 
 
+@pytest.mark.parametrize(
+    "variable", ["DO_NOT_TRACK", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"]
+)
+def test_first_use_keeps_the_users_opt_out(env: Env, variable: str) -> None:
+    env.write_config({"hasCompletedOnboarding": True})
+    env.overrides.write_text('{"tengu_harbor": false}')
+
+    exported, stderr = env.configure(**{variable: "1"})
+
+    assert not _frozen(exported)
+    assert f"{variable} is set" in stderr
+    assert "ccpatch-flags refresh" in stderr
+    # Only the release check ran; it runs frozen against a closed port.
+    assert all(call["argv"] != ["-p", ""] for call in env.calls())
+    assert env.read_config() == {"hasCompletedOnboarding": True}
+
+
 def test_warns_about_an_old_snapshot(env: Env) -> None:
     old = int((time.time() - 20 * 86400) * 1000)
     env.write_config(

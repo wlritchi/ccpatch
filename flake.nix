@@ -17,7 +17,12 @@
         system:
         import nixpkgs {
           inherit system;
-          config.allowUnfreePredicate = pkg: nixpkgs.lib.getName pkg == "claude-code-patched";
+          config.allowUnfreePredicate =
+            pkg:
+            builtins.elem (nixpkgs.lib.getName pkg) [
+              "claude-code-patched"
+              "claude-code-stock"
+            ];
         };
     in
     {
@@ -45,12 +50,19 @@
               ./pyproject.toml
               ./src
               ./tests
-              ./nix/claude-code.nix
+              ./nix/claude-code-stock.nix
+              ./nix/claude-wrapper.nix
+              ./nix/thinking-display.sh
             ];
           };
         in
         {
-          inherit (self.packages.${system}) ccpatch cc-openai-proxy claude-code-patched;
+          inherit (self.packages.${system})
+            ccpatch
+            cc-openai-proxy
+            claude-code-patched
+            claude-code-stock
+            ;
           unit-tests =
             pkgs.runCommand "ccpatch-tests"
               {

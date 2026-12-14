@@ -4,10 +4,8 @@
   lib,
   stdenvNoCC,
   fetchurl,
-  bash,
-  bashInteractive,
   ccpatch,
-  cc-openai-proxy-launcher,
+  claude-wrapper,
 }:
 
 let
@@ -15,10 +13,6 @@ let
   inherit (release) version sources;
   system = stdenvNoCC.hostPlatform.system;
   source = sources.${system} or (throw "claude-code: unsupported system ${system}");
-  # Run Bash commands in a current bash, not the bash 3.2 of macOS.
-  shellOverride = lib.optionalString stdenvNoCC.hostPlatform.isDarwin ''
-    export CLAUDE_CODE_SHELL="\''${CLAUDE_CODE_SHELL:-${bashInteractive}/bin/bash}"
-  '';
 in
 stdenvNoCC.mkDerivation {
   pname = "claude-code-patched";
@@ -32,6 +26,11 @@ stdenvNoCC.mkDerivation {
   dontConfigure = true;
   nativeBuildInputs = [ ccpatch ];
 
+  wrapper = claude-wrapper {
+    executable = "${placeholder "out"}/libexec/claude-code/claude";
+  };
+  passAsFile = [ "wrapper" ];
+
   buildPhase = ''
     runHook preBuild
     ccpatch apply ./claude -o ./claude-patched --version ${version} --no-smoke
@@ -41,22 +40,7 @@ stdenvNoCC.mkDerivation {
   installPhase = ''
     runHook preInstall
     install -Dm755 ./claude-patched "$out/libexec/claude-code/claude"
-    mkdir -p "$out/bin"
-    cat > "$out/bin/claude" <<EOF
-    #!${bash}/bin/bash
-    set -euo pipefail
-    source ${cc-openai-proxy-launcher}
-    if ! cc_openai_proxy_configure optional claude && [ "\''${CC_OPENAI_PROXY_URL+x}" = x ]; then
-      exit 1
-    fi
-
-    # Enable truecolor when the terminal supports it.
-    if [ -z "\''${CLAUDE_CODE_TMUX_TRUECOLOR:-}" ] && { [ "\''${COLORTERM:-}" = truecolor ] || [ "\''${COLORTERM:-}" = 24bit ]; }; then
-      export CLAUDE_CODE_TMUX_TRUECOLOR=1
-    fi
-    ${shellOverride}exec "$out/libexec/claude-code/claude" "\$@"
-    EOF
-    chmod +x "$out/bin/claude"
+    install -Dm755 "$wrapperPath" "$out/bin/claude"
     runHook postInstall
   '';
 

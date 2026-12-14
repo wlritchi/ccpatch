@@ -36,7 +36,7 @@ from ccpatch.patches import (
 
 def test_unified_claude_uses_proxy_aware_launcher() -> None:
     root = Path(__file__).parents[2]
-    launcher = (root / "nix/claude-code.nix").read_text()
+    launcher = (root / "nix/claude-wrapper.nix").read_text()
 
     assert "cc_openai_proxy_configure optional claude" in launcher
     assert "CC_OPENAI_PROXY_URL+x" in launcher

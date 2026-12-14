@@ -15,8 +15,9 @@ nix build
 nix build .#ccpatch .#cc-openai-proxy
 ```
 
-The default package is `claude-code-patched`. Other outputs are `ccpatch`,
-`cc-openai-proxy`, and `cc-openai-proxy-launcher`. All four platform sources are
+The default package is `claude-code-patched`. Other outputs are
+`claude-code-stock`, `ccpatch`, `cc-openai-proxy`, and
+`cc-openai-proxy-launcher`. All four platform sources of both Claude builds are
 pinned in `upstream.json`; `flake.lock` pins the Nix build dependencies.
 
 Linux execution currently requires an FHS host loader. The executable is not
@@ -28,14 +29,61 @@ On Darwin, the `claude` wrapper sets `CLAUDE_CODE_SHELL` to a Nix bash, so that
 Bash commands do not run in the bash 3.2 of macOS. A `CLAUDE_CODE_SHELL` that is
 already set is kept.
 
+## Stock build
+
+From Claude Code 2.1.339, upstream ships an ahead-of-time compiled executable
+with no JavaScript, so ccpatch cannot patch it. `claude-code-stock` is the
+unmodified upstream executable, pinned by the `stock` entry in `upstream.json`,
+with the ccpatch `claude` wrapper. It has none of the patch sets. Its wrapper
+does not configure the compatibility proxy, because the stock executable does
+not use it.
+
+```sh
+nix build .#claude-code-stock
+```
+
+To use it with Home Manager, set `programs.ccpatch.package` to
+`packages.${system}.claude-code-stock` and allow the unfree `claude-code-stock`
+package.
+
+### Thinking summaries in `-p` runs
+
+Stock Claude Code requests summarized thinking in interactive sessions and in
+`-p --output-format stream-json --verbose` when `showThinkingSummaries` is on.
+In `-p` text and json runs it always requests omitted thinking, so the
+transcript has no summaries.
+
+The stock wrapper adds `--thinking-display summarized` to each `-p` or
+`--print` run (also in a short option group such as `-cp`), unless the
+arguments already contain `--thinking-display`. Set
+`CCPATCH_THINKING_SUMMARIES=0` to turn this off.
+
+Differences from the `thinking-summaries-noninteractive` patch set of the
+patched build:
+
+- The wrapper does not read `showThinkingSummaries`. It requests summaries in
+  every `-p` run, also when the setting is off.
+- In `-p --output-format stream-json --verbose`, the wrapper requests
+  `summarized` where stock would otherwise request live thinking updates.
+- In the 2.1.337 source, an explicit `--thinking-display` also applies to
+  synchronous subagents, which are otherwise forced to omitted thinking. This
+  was not checked on the AOT releases.
+
+The risk: `--thinking-display` is a hidden flag. `--help` does not list it, and
+upstream can change or remove it without a changelog entry. The
+`claude-code-stock` build stops with an error if the executable does not
+contain the option. If a release removes it with no build in between, every
+wrapped `-p` run fails with an unknown-option error; set
+`CCPATCH_THINKING_SUMMARIES=0` until the wrapper is updated.
+
 ## Nix integration
 
 Consumers can pin an immutable release tag, for example
-`github:wlritchi/ccpatch/v2.1.301-ccpatch.1`, once that release is published. The
+`github:wlritchi/ccpatch/v2.1.301-ccpatch.2`, once that release is published. The
 lockfile records the exact commit. A release tag versions the patcher, proxy,
 launcher, and upstream binary together. Never move an existing release tag;
 increment the `ccpatch` revision for another release of the same Claude version.
-The Python package uses the corresponding PEP 440 version `2.1.301.post1`.
+The Python package uses the corresponding PEP 440 version `2.1.301.post2`.
 
 Use `packages.${system}.default` directly, or use `lib.mkPackages pkgs` or
 `overlays.default` to build with the consumer's package set. Consumers of the
@@ -386,6 +434,15 @@ nix build
 CCPATCH_TEST_PATCHED_BINARY="$PWD/result/libexec/claude-code/claude" \
   uv run pytest tests/ccpatch/test_elf_integration.py \
     -k patched_binary_help
+```
+
+To check the request bodies of the stock wrapper against a local recording
+server:
+
+```sh
+nix build .#claude-code-stock -o result-stock
+CCPATCH_STOCK_CLAUDE="$PWD/result-stock/bin/claude" \
+  uv run pytest tests/ccpatch/test_thinking_display.py
 ```
 
 Historical source tests use local, untracked `build/sweep-resume/` captures or

@@ -17,5 +17,26 @@
       "platform": "darwin-x64",
       "hash": "sha512-rMr/61VZ6nSY2BYaa8BrjmUGq6MyFFW7wzeGIiwEKueUqOYHc8f5CRvau8H9W5pjw7gIEY1kzSMLRV4PIWbg1g=="
     }
+  },
+  "stock": {
+    "version": "2.1.346",
+    "sources": {
+      "x86_64-linux": {
+        "platform": "linux-x64",
+        "hash": "sha512-Q6rFxBhRL4snF1iEsAVkDXGYQbSEDjgkbDmmtCBhFHYt1N3v0k7AB0R6MZFbqkUBvRclX5RD9lDNfYMqrPrM8w=="
+      },
+      "aarch64-linux": {
+        "platform": "linux-arm64",
+        "hash": "sha512-iQs5/P0ZcPgI3pkT8wN3m1eQFGrIO9YotOAGJic7Zsx5YNJzMxi2oBroNsj1SJgcY7f2nyQeDj5T/qaYw+lYcA=="
+      },
+      "aarch64-darwin": {
+        "platform": "darwin-arm64",
+        "hash": "sha512-y5SNU2NyjJZ3Qsmy9wlaxRe2QC0j1EsEM9KZnzMeCSehVSzCDb0tP1c9LOW1gJ1hhkzPDnnTQWSAXkq10ut/pg=="
+      },
+      "x86_64-darwin": {
+        "platform": "darwin-x64",
+        "hash": "sha512-84VyzRXCuqWOJc4DLc6m9fD8XTWx4jtY0YHA+3ni/fXqLg0KwNB4FtSWTtG2v8wCK3Yx5WoUnSyqawaQyAgY9g=="
+      }
+    }
   }
 }

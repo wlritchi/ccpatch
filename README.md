@@ -155,11 +155,11 @@ wrapped `-p` run fails with an unknown-option error; set
 ## Nix integration
 
 Consumers can pin an immutable release tag, for example
-`github:wlritchi/ccpatch/v2.1.337-ccpatch.1`, once that release is published. The
+`github:wlritchi/ccpatch/v2.1.337-ccpatch.2`, once that release is published. The
 lockfile records the exact commit. A release tag versions the patcher, proxy,
 launcher, and upstream binary together. Never move an existing release tag;
 increment the `ccpatch` revision for another release of the same Claude version.
-The Python package uses the corresponding PEP 440 version `2.1.337.post1`.
+The Python package uses the corresponding PEP 440 version `2.1.337.post2`.
 
 Use `packages.${system}.default` directly, or use `lib.mkPackages pkgs` or
 `overlays.default` to build with the consumer's package set. Consumers of the
@@ -333,12 +333,24 @@ Unprefixed Claude models continue to use the primary login. Numbered accounts
 use separate OAuth clients and send requests directly to `api.anthropic.com`,
 not through the OpenAI proxy or `ANTHROPIC_BASE_URL`.
 
-The selected account is retained in responses and resumed sessions. Background
-agents receive the numbered tokens through the authenticated transient provider
-handoff, not saved job state. Ordinary tool child processes do not inherit them.
-On Claude Code 2.1.337 the handoff is not applied: upstream reimplemented the
-background environment, and a background agent receives only what stock Claude
-Code sends it, which does not include the numbered tokens.
+The selected account is retained in responses and resumed sessions. Tool child
+processes do not inherit the numbered tokens or the provider tokens
+(`CC_OPENAI_PROXY_AUTH_TOKEN`, `CC_KIMI_AUTH_TOKEN`, `CC_ZAI_AUTH_TOKEN`,
+`CC_MINIMAX_AUTH_TOKEN`). Background agents get these tokens, the proxy URL
+and the proxy availability flag from the dispatching session, never from job
+state:
+
+- Up to Claude Code 2.1.336, each dispatch sends them to its agent through an
+  authenticated transient handoff.
+- On Claude Code 2.1.337, each dispatch sends them over the authenticated
+  daemon socket. The daemon keeps the newest values in memory only, and gives
+  them to each agent that it starts or restarts. A running agent keeps the
+  values that it started with. A dispatch from a session replaces the values,
+  so a token that you remove is removed from the daemon as well. A dispatch
+  from a tool or hook environment, for example `claude --bg` in a Bash tool,
+  only adds or updates values, because that environment has no tokens. The
+  values end with the daemon process.
+
 Missing or expired tokens do not cause fallback to the primary account or another
 numbered account. Replace expired tokens yourself; this route does not refresh
 them or rotate accounts automatically.

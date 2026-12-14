@@ -35,7 +35,15 @@ def test_carried_patches_fail_loudly_on_unrecognized_source(
     version: tuple[int, int, int],
 ) -> None:
     selected = default_patch_sets(version)
-    expected = 15 if version >= (2, 1, 301) else 14 if version >= (2, 1, 280) else 12
+    expected = (
+        16
+        if version >= (2, 1, 337)
+        else 15
+        if version >= (2, 1, 301)
+        else 14
+        if version >= (2, 1, 280)
+        else 12
+    )
     assert len(selected) == expected
     assert selected[7] is THINKING_SUMMARIES_NONINTERACTIVE_198
     for patch_set in selected:

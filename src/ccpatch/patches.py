@@ -2923,6 +2923,11 @@ _MULTI_PROVIDER_DEFINITIONS = json.dumps(
     },
     separators=(",", ":"),
 )
+# Tool child processes do not inherit these keys, as for the numbered tokens.
+_PROVIDER_TOKEN_KEYS = json.dumps(
+    [definition["tokenEnv"] for definition in _MULTI_PROVIDER_CATALOG_SOURCE],
+    separators=(",", ":"),
+)
 _MULTI_PROVIDER_PREFIXES = json.dumps(
     [definition["provider"] for definition in _MULTI_PROVIDER_CATALOG_SOURCE],
     separators=(",", ":"),
@@ -3609,7 +3614,11 @@ def _install_anthropic_accounts(source: str) -> str:
         rf'(?={_ID}\((?P=key)\)\|\|{_ID}\((?P=key)\)\|\|(?P=key)\.startsWith\("OTEL_"\))'
     )
     source, count = secrets.subn(
-        lambda m: m[0] + f'/^CLAUDE_CODE_OAUTH_TOKEN_[1-9][0-9]*$/.test({m["key"]})||',
+        lambda m: (
+            m[0]
+            + f'/^CLAUDE_CODE_OAUTH_TOKEN_[1-9][0-9]*$/.test({m["key"]})||'
+            + f'{_PROVIDER_TOKEN_KEYS}.includes({m["key"]})||'
+        ),
         source,
     )
     if count != 1:
@@ -5004,6 +5013,160 @@ MODEL_SESSION_ONLY = PatchSet(
 )
 
 
+# --- extra credentials for background agents (2.1.337) ------------------------
+#
+# 2.1.337 sends background workers only the primary credential that the daemon
+# already holds. Send the numbered Anthropic tokens and the ccpatch provider
+# variables in the dispatch's `reattachEnv`: that field travels only over the
+# authenticated socket, and no job, roster or dispatch file keeps it. The daemon
+# keeps the newest values in memory and gives them to each worker that it
+# starts. See docs/specs/background-held-credentials.md.
+HELD_CREDENTIALS_MARKER = "CCPATCH_BG_CREDENTIALS"
+HELD_CREDENTIAL_KEYS: tuple[str, ...] = tuple(
+    dict.fromkeys(
+        key
+        for definition in _MULTI_PROVIDER_CATALOG_SOURCE
+        for key in (
+            definition["tokenEnv"],
+            definition.get("baseURLEnv"),
+            definition.get("availabilityEnv"),
+        )
+        if key is not None
+    )
+)
+_HELD_GLOBAL = "globalThis.__ccHeldCredentials"
+
+
+def _held_key_test(key: str) -> str:
+    return (
+        f"(/^CLAUDE_CODE_OAUTH_TOKEN_[1-9][0-9]*$/.test({key})||"
+        f"{json.dumps(list(HELD_CREDENTIAL_KEYS), separators=(',', ':'))}"
+        f".includes({key}))"
+    )
+
+
+# A client in a tool or hook environment of a session (CLAUDECODE or
+# CLAUDE_CODE_CHILD_SESSION) has no numbered tokens, because the session removes
+# secrets from that environment. Its set is not complete, so it does not set
+# the marker, and the daemon adds its values to the held values.
+_HELD_CLIENT_VALUES = (
+    "...(()=>{let _ccHeld={};"
+    "for(let[_ccKey,_ccValue]of Object.entries(process.env))"
+    f"if(_ccValue&&{_held_key_test('_ccKey')})_ccHeld[_ccKey]=_ccValue;"
+    "if(!process.env.CLAUDECODE&&!process.env.CLAUDE_CODE_CHILD_SESSION)"
+    f'_ccHeld.{HELD_CREDENTIALS_MARKER}="1";return _ccHeld}})()'
+)
+# A daemon started by a client inherits its values. Keep them only in the map,
+# so that processes that the daemon starts itself do not get them.
+_HELD_DAEMON_CAPTURE = (
+    f"{_HELD_GLOBAL}??=(()=>{{let _ccHeld={{}};"
+    "for(let[_ccKey,_ccValue]of Object.entries(process.env))"
+    f"if({_held_key_test('_ccKey')}){{if(_ccValue)_ccHeld[_ccKey]=_ccValue;"
+    "delete process.env[_ccKey]}return Object.freeze(_ccHeld)})()"
+)
+
+
+def _held_dispatch_intake(request: str) -> str:
+    return (
+        f"{{let _ccEnv={request}.d.reattachEnv;if(_ccEnv){{"
+        f'let _ccComplete=_ccEnv.{HELD_CREDENTIALS_MARKER}==="1",'
+        f"_ccHeld=_ccComplete?{{}}:{{...{_HELD_GLOBAL}}};"
+        f"delete _ccEnv.{HELD_CREDENTIALS_MARKER};"
+        f"for(let _ccKey of Object.keys(_ccEnv))if({_held_key_test('_ccKey')}){{"
+        "_ccHeld[_ccKey]=_ccEnv[_ccKey];delete _ccEnv[_ccKey]}"
+        f"{_HELD_GLOBAL}=Object.freeze(_ccHeld)}}}}"
+    )
+
+
+# An exec job runs a command, not Claude Code, so it gets no held values.
+def _held_worker_overlay(env: str, job: str) -> str:
+    return (
+        f"((_ccEnv,_ccJob)=>{{for(let _ccKey of Object.keys(_ccEnv))"
+        f"if({_held_key_test('_ccKey')})delete _ccEnv[_ccKey];"
+        f'if(_ccJob.launch.mode!=="exec")Object.assign(_ccEnv,{_HELD_GLOBAL}??{{}})}})'
+        f"({env},{job})"
+    )
+
+
+BACKGROUND_HELD_CREDENTIALS = PatchSet(
+    name="background-held-credentials",
+    patches=(
+        Patch(
+            "send-held-credentials-in-reattach-env",
+            re.compile(
+                rf"(?P<head>reattachEnv:\{{\.\.\.{_ID},\.\.\.!(?P<options>{_ID})\?\.exec&&"
+                rf'\{{\.\.\.{_ID}\({_ID}\(\)\),\.\.\.{_ID}&&\{{CLAUDE_BG_WORKSPACE_TRUSTED:"1"\}}\}})\}}'
+            ),
+            lambda match: f"{match.group('head')},{_HELD_CLIENT_VALUES}}}",
+        ),
+        Patch(
+            "hold-credentials-at-daemon-start",
+            re.compile(
+                rf"(?P<head>,controlKey:{_ID},holdsCredential:)"
+                rf"(?P<holds>{_ID}\(process\.env\))"
+            ),
+            lambda match: (
+                f"{match.group('head')}({_HELD_DAEMON_CAPTURE},{match.group('holds')})"
+            ),
+        ),
+        Patch(
+            "accept-held-credentials-on-dispatch",
+            re.compile(
+                rf'(?P<head>case"dispatch":if\(!{_ID}\((?P<request>{_ID})\.auth,{_ID}\)\)'
+                rf'return {_ID}\({_ID},\{{ok:!1,error:"dispatch rejected: .{{0,400}}?)'
+                rf'(?=return {_ID}\([^;]{{0,80}}?"dispatch",(?P=request)\.d\.short,)'
+            ),
+            lambda match: (
+                match.group("head") + _held_dispatch_intake(match.group("request"))
+            ),
+        ),
+        Patch(
+            "overlay-held-credentials-on-worker-env",
+            re.compile(
+                rf"(?P<head>{_ID}\.CLAUDE_PTY_HOST_EXEC=\"1\"\}}"
+                rf"return (?P<pin>{_ID})\((?P<env>{_ID}),(?P<job>{_ID})\),"
+                rf"(?P<normalize>{_ID})\((?P=env)\),)(?=(?P=env)\}})"
+            ),
+            lambda match: (
+                match.group("head")
+                + _held_worker_overlay(match.group("env"), match.group("job"))
+                + ","
+            ),
+        ),
+        Patch(
+            "strip-held-credentials-from-spare-env",
+            re.compile(
+                rf"(?P<head>function {_ID}\({_ID}\)\{{let (?P<env>{_ID})="
+                rf"{_ID}\(\(\)=>\(\{{\.\.\.process\.env\}}\)\);)"
+                r"(?=.{0,1500}?CLAUDE_BG_CLAIM_AUTH:)"
+            ),
+            lambda match: (
+                match.group("head")
+                + f"for(let _ccKey of Object.keys({match.group('env')}))"
+                + f"if({_held_key_test('_ccKey')})delete {match.group('env')}[_ccKey];"
+            ),
+        ),
+    ),
+    verify_present=(
+        re.compile(re.escape(f'_ccHeld.{HELD_CREDENTIALS_MARKER}="1"')),
+        re.compile(re.escape(f"{_HELD_GLOBAL}??=")),
+        re.compile(re.escape(f"delete _ccEnv.{HELD_CREDENTIALS_MARKER};")),
+        re.compile(re.escape('if(_ccJob.launch.mode!=="exec")Object.assign')),
+    ),
+    verify_absent=(
+        re.compile(rf"holdsCredential:{_ID}\(process\.env\)"),
+        re.compile(
+            rf'CLAUDE_PTY_HOST_EXEC="1"\}}return {_ID}\({_ID},{_ID}\),'
+            rf"{_ID}\({_ID}\),{_ID}\}}"
+        ),
+    ),
+    # The check-credential pin model arrived in 2.1.337. Up to 2.1.336,
+    # background-provider-environment hands these values over instead.
+    min_version=(2, 1, 337),
+    requires_version=True,
+)
+
+
 # The background daemon retires idle workers, and then pinned workers, while
 # free memory stays below a flag threshold. On hosts or containers whose free
 # memory is always below that threshold, this occurs every few minutes. The flag
@@ -5163,5 +5326,10 @@ def default_patch_sets(version: Version | None) -> list[PatchSet]:
             patch_set
             for patch_set in (WORKTREE_NESTED_GIT_TEXT, WORKTREE_NESTED_GIT_TEXT_337)
             if patch_set.applies_to(version)
+        ),
+        *(
+            [BACKGROUND_HELD_CREDENTIALS]
+            if BACKGROUND_HELD_CREDENTIALS.applies_to(version)
+            else []
         ),
     ]

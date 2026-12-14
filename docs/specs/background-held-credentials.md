@@ -1,6 +1,7 @@
 # Extra credentials for background agents on Claude Code 2.1.337
 
-Status: draft, 2026-12-14.
+Status: approved, 2026-12-14. The rule for clients in a tool environment
+(section 1) was added during implementation.
 
 ## Problem
 
@@ -111,10 +112,18 @@ A new provider is then carried with no further change.
 
 In the dispatch builder, append the extra credentials of the client's
 `process.env` to `d.reattachEnv`, followed by the marker
-`CCPATCH_BG_CREDENTIALS=1`.
+`CCPATCH_BG_CREDENTIALS=1`. Blank values are left out.
 
 - The marker tells the daemon that the dispatch carries the client's complete
   set, so keys that are absent are removed.
+- A client with `CLAUDECODE` or `CLAUDE_CODE_CHILD_SESSION` set does not send
+  the marker. Such a client runs in a tool or hook environment of a session,
+  for example `claude --bg` in a Bash tool or `hyperspace launch`. Section 4
+  removes the tokens from that environment, so its set is not complete. Without
+  the marker, the daemon adds the client's values to the map and removes none.
+  Without this rule, each background launch from a tool would remove the
+  numbered accounts from the daemon. Upstream uses the same two variables to
+  find a client that a session started.
 - The values come from `process.env`, which is what the dispatching session
   itself uses.
 - This applies to every dispatch source, also to `exec` launches and to client
@@ -130,8 +139,9 @@ Claude Code uses the same rule for its own reattach values.
 
 ### 2. Daemon: hold the values in memory
 
-Add a daemon-only module variable, `_ccHeldCredentials`, which is a frozen
-`{key: value}` map.
+Add a daemon-only variable, `globalThis.__ccHeldCredentials`, which is a frozen
+`{key: value}` map. It is a global because the control server and the worker
+code are in different bundle modules.
 
 - **At daemon start**, in the control-server setup next to
   `holdsCredential:HWd(process.env)`:
@@ -144,17 +154,21 @@ Add a daemon-only module variable, `_ccHeldCredentials`, which is a frozen
   check:
   - remove every extra-credential key and the marker from `g.d.reattachEnv`
   - if the marker is present, replace the map with the removed values
+  - if the marker is absent, add the removed values to the map
 
   The job handle's in-memory `dispatch` then holds no copy, and the map is the
-  daemon's only copy.
-- A dispatch without the marker leaves the map unchanged. Examples are an
-  internal redispatch, a dispatch file, and a check from an older client.
+  daemon's only copy. The change occurs after the stale-socket check, so a
+  dispatch that the daemon drops does not change the map.
+- A dispatch without extra-credential keys and without the marker leaves the
+  map unchanged. Examples are an internal redispatch, a dispatch file, and a
+  dispatch from an unpatched client.
 
 ### 3. Worker env: overlay the held values
 
 At the end of `we()`:
 - delete every extra-credential key from the env that `we()` built
-- copy in `_ccHeldCredentials`
+- copy in `_ccHeldCredentials`, except for an `exec` job. An `exec` job runs a
+  command, not Claude Code, so it gets no held values.
 
 `we()` builds the fresh-spawn env, the respawn env and the claim frame. So every
 new and respawned worker gets the newest held values, and no key can come from
@@ -188,6 +202,8 @@ use their own env builders. They keep stock behavior.
 | Respawn by the daemon (crash, upgrade, roster adoption) | Worker gets the current map. |
 | Daemon restarted by a client | Map = that client's start env, then newest dispatch. |
 | Client without `CLAUDE_CODE_OAUTH_TOKEN_2` dispatches | Account 2 is removed from the map. Later respawns of other jobs that use account 2 fail with the stock missing-token error, without fallback. |
+| `claude --bg` from a Bash tool | Its values are added to the map; nothing is removed. |
+| `exec` job | No extra credentials. |
 | Socket dispatch fails, file fallback | Map unchanged; warning names the keys. |
 | Primary credential pin mismatch | Stock refusal, unchanged. |
 | Tool child of any session | No `CLAUDE_CODE_OAUTH_TOKEN_<N>`, no provider `tokenEnv` keys. |
@@ -208,9 +224,9 @@ Every patch requires exactly one match, and raises `PatchError` otherwise:
    `function <we>(e,s,n,h,a){let o={...process.env};…`.
 5. `strip-held-credentials-from-spare-env`: `function <Ci>(e){let s=…({...process.env}));`.
 
-A `verify_absent` check fails if the source already contains
-`CCPATCH_BG_CREDENTIALS`. `verify_present` checks fail if the extra-credential
-helpers are missing after patching.
+`verify_absent` checks fail if the unpatched daemon setup or worker-env return
+is still present after patching. `verify_present` checks fail if the
+extra-credential code is missing after patching.
 
 These facts were confirmed in the 2.1.337 source:
 
@@ -232,8 +248,8 @@ These facts were confirmed in the 2.1.337 source:
 - Unit tests in `tests/ccpatch/test_background_held_credentials_337.py`. They
   run node on minimal excerpts of each anchor:
   - the client adds the values and the marker
-  - the daemon replaces the map only with the marker, and strips the keys from
-    `reattachEnv`
+  - the daemon replaces the map with the marker, merges without it, and
+    strips the keys from `reattachEnv`
   - `we` overlays the map and removes stale keys from `d.env` and the daemon
     env
   - the spare env has no keys

@@ -1,7 +1,6 @@
 # Extra credentials for background agents on Claude Code 2.1.337
 
-Status: approved, 2026-12-14. The rule for clients in a tool environment
-(section 1) was added during implementation.
+Status: approved, 2026-12-14.
 
 ## Problem
 
@@ -167,7 +166,7 @@ code are in different bundle modules.
 
 At the end of `we()`:
 - delete every extra-credential key from the env that `we()` built
-- copy in `_ccHeldCredentials`, except for an `exec` job. An `exec` job runs a
+- copy in `globalThis.__ccHeldCredentials`, except for an `exec` job. An `exec` job runs a
   command, not Claude Code, so it gets no held values.
 
 `we()` builds the fresh-spawn env, the respawn env and the claim frame. So every

@@ -530,8 +530,9 @@ instructions.
 
 The differences from the patch:
 
-- The tool name is `mcp__<plugin>__compact_session`. It needs a permission rule
-  or an auto mode approval.
+- The tool name is `mcp__<plugin>__compact_session`. A `tool.call` hook that
+  answers the call runs before the permission check, so the tool needs no
+  permission rule.
 - Compaction runs after the turn, not between requests inside it.
   `$.prompt.submit` can continue the work after compaction.
 - In `-p` the process exits before the compaction.
@@ -619,6 +620,19 @@ Item 8 is not planned.
 - Does a root-owned `modelPricing` work?
 - Do the retraction mod and a live retraction (an armed refusal fallback or a
   malformed tool use) work together?
-- Does a mod on 2.1.337 support the same hooks as on 2.1.346?
 - Do the thinking mods work in fullscreen mode, after a resume, and in subagent
   rows?
+
+## Results
+
+Item 1 is the plugin in `plugin/`, loaded by the `claude-code-stock` wrapper.
+The README documents it. The mod API of 2.1.337 has the hooks that the plugin
+uses. The plugin tests and host runs passed on stock 2.1.337, 2.1.346 and
+2.1.347.
+
+On the pin, the mods could replace two patch sets with a small loss of user
+interface: `model-session-only` (stock picker text) and `thinking-expanded`
+(tool groups unfold too). They would lose behaviour if they replaced
+`streaming-thinking` (no inline view) and `compact-session-tool` (compaction
+after the turn, an extra turn to continue, no tool in `-p`). No patch set was
+removed.

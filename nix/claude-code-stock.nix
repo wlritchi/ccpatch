@@ -6,6 +6,7 @@
   stdenvNoCC,
   fetchurl,
   claude-wrapper,
+  ccpatch-plugin,
 }:
 
 let
@@ -29,6 +30,13 @@ stdenvNoCC.mkDerivation {
     executable = "${placeholder "out"}/libexec/claude-code/claude";
     proxy = false;
     thinkingDisplay = true;
+    # Load the ccpatch mods. A plugin directory in the environment also
+    # reaches the background daemon that this session starts.
+    preExec = ''
+      if [ "''${CCPATCH_MODS:-1}" != 0 ]; then
+        export CLAUDE_CODE_PLUGIN_DIRS="${ccpatch-plugin}''${CLAUDE_CODE_PLUGIN_DIRS:+:$CLAUDE_CODE_PLUGIN_DIRS}"
+      fi
+    '';
   };
   passAsFile = [ "wrapper" ];
 

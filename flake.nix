@@ -53,12 +53,15 @@
               ./nix/claude-code-stock.nix
               ./nix/claude-wrapper.nix
               ./nix/thinking-display.sh
+              ./plugin/.claude-plugin/plugin.json
+              ./plugin/hooks
             ];
           };
         in
         {
           inherit (self.packages.${system})
             ccpatch
+            ccpatch-plugin
             cc-openai-proxy
             claude-code-patched
             claude-code-stock

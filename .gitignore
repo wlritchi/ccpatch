@@ -8,3 +8,4 @@ build/
 dist/
 result
 result-*
+plugin/.claude-plugin/types/

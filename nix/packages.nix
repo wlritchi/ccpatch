@@ -10,8 +10,9 @@ let
     claude-code-patched = pkgs.callPackage ./claude-code.nix {
       inherit ccpatch claude-wrapper;
     };
+    ccpatch-plugin = pkgs.callPackage ./ccpatch-plugin.nix { };
     claude-code-stock = pkgs.callPackage ./claude-code-stock.nix {
-      inherit claude-wrapper;
+      inherit claude-wrapper ccpatch-plugin;
     };
   };
   # A function, not a package, so it is not in the output set.

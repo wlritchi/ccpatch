@@ -42,9 +42,85 @@ not use it.
 nix build .#claude-code-stock
 ```
 
-To use it with Home Manager, set `programs.ccpatch.package` to
-`packages.${system}.claude-code-stock` and allow the unfree `claude-code-stock`
-package.
+To use it with Home Manager, set `programs.ccpatch.flavor = "stock"` and allow
+the unfree `claude-code-stock` package. With the stock flavor, the proxy service
+is off by default; set `programs.ccpatch.proxy.enable = true` to run it anyway.
+
+### Mods
+
+The stock wrapper loads the ccpatch plugin in `plugin/` (the `ccpatch-plugin`
+package). The plugin is a set of mods: hooks modules that run inside Claude
+Code. They give the stock executable four behaviours of the patched build, with
+a different user interface in places. The wrapper adds the plugin to
+`CLAUDE_CODE_PLUGIN_DIRS` and keeps the directories that are already in that
+variable. Set `CCPATCH_MODS=0` to start without the mods.
+
+A background session gets the mods when the background daemon was started by
+the wrapper, because the daemon keeps the environment of the session that
+started it.
+
+The patched build does not load the plugin, because its patch sets already
+give these behaviours. The mods also work on stock Claude Code 2.1.337, the
+release that the patched build pins; they were tested there and on 2.1.346 and
+2.1.347. Without the Nix wrapper, load them with
+`claude --plugin-dir <checkout>/plugin`.
+
+#### Session-only `/model`
+
+`/model <name>`, an Enter in the `/model` picker, and a model change in
+`/config` change the model of the current session only. The default model for
+new sessions stays as it was. An effort change in the picker also stays in the
+session.
+
+Stock Claude Code switches the model and saves it in the user `settings.json`
+in one step. The mod lets the save happen, and then writes back the earlier
+values of `model`, `effortLevel` and `modelSettings.<model>.effortLevel`. It
+does not change other keys. If `settings.json` is a symbolic link, the mod
+writes the file that the link leads to.
+
+Differences from the `model-session-only` patch set:
+
+- The picker still says "Your pick is the default for new sessions" and "enter
+  to save", and the result line still says "saved as your default for new
+  sessions". A toast says that the default is unchanged.
+- For a moment, `settings.json` holds the new model. A session that starts in
+  that moment uses it as its default.
+- If `settings.json` is not valid JSON, the mod does not restore it and shows a
+  toast.
+
+#### Thinking display
+
+Each thinking block shows in full in the main view, without `verbose`. While
+the model thinks, its thinking shows live in a band above the prompt. The band
+shows the last 12 rows and clears when the thinking block ends.
+
+Differences from the `thinking-expanded` and `streaming-thinking` patch sets:
+
+- Stock Claude Code folds thinking into the summary line of a group of tool
+  calls. The mod unfolds each such group, so the tool calls of the group also
+  show as one row each. Their output stays short.
+- Live thinking shows in the band above the prompt, not in the message list, as
+  raw text, not formatted as markdown. A long block shows only its end.
+- Only the main conversation's thinking shows live, not a subagent's.
+
+#### `compact_session` tool
+
+The model can call `mcp__ccpatch__compact_session` to compact the session.
+Compaction runs when the turn ends. Then the plugin sends the prompt "The
+compaction that you scheduled with compact_session is done. Continue the task.",
+so the model continues its work. A second call within 300 seconds schedules
+nothing. The tool needs no permission rule.
+
+Differences from the `compact-session-tool` patch set:
+
+- The tool name has the `mcp__ccpatch__` prefix.
+- The patched build compacts before the next model request inside the turn.
+  The mod compacts after the turn, so the tool result tells the model to end its
+  turn. Continuing takes one more short turn, also when the task was done.
+- `-p` runs do not get the tool, because the process ends with its last turn,
+  before a compaction can run.
+- A subagent's call is refused. If the user interrupts the turn, the compaction
+  does not run.
 
 ### Thinking summaries in `-p` runs
 
@@ -79,11 +155,11 @@ wrapped `-p` run fails with an unknown-option error; set
 ## Nix integration
 
 Consumers can pin an immutable release tag, for example
-`github:wlritchi/ccpatch/v2.1.301-ccpatch.2`, once that release is published. The
+`github:wlritchi/ccpatch/v2.1.301-ccpatch.3`, once that release is published. The
 lockfile records the exact commit. A release tag versions the patcher, proxy,
 launcher, and upstream binary together. Never move an existing release tag;
 increment the `ccpatch` revision for another release of the same Claude version.
-The Python package uses the corresponding PEP 440 version `2.1.301.post2`.
+The Python package uses the corresponding PEP 440 version `2.1.301.post3`.
 
 Use `packages.${system}.default` directly, or use `lib.mkPackages pkgs` or
 `overlays.default` to build with the consumer's package set. Consumers of the
@@ -108,7 +184,8 @@ as `CC_OPENAI_AUTH_FILE`; do not put credentials in Nix values or the Nix store.
 On Claude Code 2.1.280 and later, `/model` and `/model <name>` change the current
 session without updating the default model in settings. The picker also keeps
 an effort adjustment local to the session. To change the model for new sessions,
-edit the `model` setting directly.
+edit the `model` setting directly. For the stock build, see
+[Session-only `/model`](#session-only-model).
 
 ## Background low-memory threshold
 
@@ -444,6 +521,21 @@ nix build .#claude-code-stock -o result-stock
 CCPATCH_STOCK_CLAUDE="$PWD/result-stock/bin/claude" \
   uv run pytest tests/ccpatch/test_thinking_display.py
 ```
+
+The plugin has its own tests, which need a stock executable. The same variable
+runs them and checks that the wrapper loads the plugin:
+
+```sh
+CCPATCH_STOCK_CLAUDE="$PWD/result-stock/bin/claude" \
+  uv run pytest tests/ccpatch/test_mods_plugin.py
+# Or directly:
+result-stock/libexec/claude-code/claude plugin test plugin
+result-stock/libexec/claude-code/claude plugin validate plugin
+```
+
+Claude Code writes the mod API's type declarations to
+`plugin/.claude-plugin/types/` when it loads the plugin from a checkout. With
+them, `npx -p typescript tsc -p plugin` type-checks the plugin.
 
 Historical source tests use local, untracked `build/sweep-resume/` captures or
 the documented `CCPATCH_*` environment variables in each test. Upstream Claude

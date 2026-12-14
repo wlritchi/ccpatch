@@ -26,16 +26,36 @@ in
 {
   options.programs.ccpatch = {
     enable = lib.mkEnableOption "patched Claude Code and its compatibility proxy";
+    flavor = lib.mkOption {
+      type = lib.types.enum [
+        "patched"
+        "stock"
+      ];
+      default = "patched";
+      description = ''
+        Which Claude Code build to install: `patched`, the pinned release with
+        the ccpatch patch sets, or `stock`, the unmodified upstream executable
+        with the ccpatch mods.
+      '';
+    };
     package = lib.mkOption {
       type = lib.types.package;
-      default = packages.claude-code-patched;
-      description = "Patched Claude Code package.";
+      default =
+        if cfg.flavor == "stock" then packages.claude-code-stock else packages.claude-code-patched;
+      defaultText = lib.literalExpression ''
+        if flavor == "stock" then claude-code-stock else claude-code-patched
+      '';
+      description = "Claude Code package. The default follows `flavor`.";
     };
     proxy = {
       enable = lib.mkOption {
         type = lib.types.bool;
-        default = true;
-        description = "Run the local compatibility proxy as a user service.";
+        default = cfg.flavor == "patched";
+        defaultText = lib.literalExpression ''flavor == "patched"'';
+        description = ''
+          Run the local compatibility proxy as a user service. The stock build
+          does not use the proxy, so the default is off for it.
+        '';
       };
       package = lib.mkOption {
         type = lib.types.package;

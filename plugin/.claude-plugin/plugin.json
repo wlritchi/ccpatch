@@ -1,0 +1,7 @@
+{
+  "name": "ccpatch",
+  "version": "0.1.0",
+  "description": "ccpatch behaviour for stock Claude Code: session-only /model, expanded and live thinking, and a compact_session tool",
+  "author": { "name": "Luc Ritchie" },
+  "homepage": "https://github.com/wlritchi/ccpatch"
+}

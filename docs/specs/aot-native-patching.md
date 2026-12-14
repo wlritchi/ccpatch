@@ -232,6 +232,23 @@ change to the tools between releases):
 In each build: 3 edits for the gate, 2 for the threshold, 3 for
 `tengu_harbor`, and 1 other use (the refresh).
 
+On Linux the patcher also decodes the property name of each patched site (see
+below) and refuses a site that does not read `value`. All sites of the three
+flags pass. A fourth flag, `tengu_kairos_push_notifications` (9 edits on
+linux-x64 2.1.346, all on `value` sites), was located for the runtime test.
+
+### Compared with a frozen flag cache
+
+Session 88262977 found that stock 2.1.346 serves flags from the disk cache
+without a fetch when `DISABLE_TELEMETRY=1` and
+`CLAUDE_CODE_GB_DISK_CACHE_WHEN_TELEMETRY_OFF=1` are set, and that a seeded
+value controls the client. That forces the same three flags with no change to
+the executable. Its costs: all flags are frozen (none update from the server),
+telemetry is off, and every process (including the background daemon) needs the
+two variables. 126 flags are never read from disk. The three flags here are
+not among them. A native patch forces only the chosen flags and leaves the
+others live. That is its only advantage for flag patches.
+
 ## Other anchors and primitives
 
 These were found during the spike. The patcher does not use them yet.

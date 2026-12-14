@@ -206,6 +206,76 @@ The costs of the frozen cache:
 
 Use the frozen cache only as a fallback.
 
+#### OpenTelemetry with the frozen cache
+
+The user made the frozen cache conditional on OpenTelemetry export. Test on
+stock 2.1.346, 2026-12-14: `-p` runs exported OTLP over `http/json`
+(`CLAUDE_CODE_ENABLE_TELEMETRY=1`, `OTEL_METRICS_EXPORTER=otlp`,
+`OTEL_LOGS_EXPORTER=otlp`) to the recording mock. The cache was seeded with
+`tengu_kairos_push_notifications: true`.
+
+| Environment (with the disk-cache variable unless noted) | `/v1/logs` | `/v1/metrics` | Cache read   |
+| ------------------------------------------------------- | ---------- | ------------- | ------------ |
+| no variables                                            | yes        | yes           | no, fetched  |
+| `DISABLE_TELEMETRY=1`                                   | yes        | yes           | yes          |
+| `DO_NOT_TRACK=1`                                        | yes        | yes           | yes          |
+| `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`            | yes        | yes           | yes          |
+| `DISABLE_TELEMETRY=1`, no disk-cache variable           | yes        | yes           | no, defaults |
+| `DISABLE_TELEMETRY=1`, `OTEL_*` in the settings `env`   | yes        | yes           | yes          |
+
+Each run exported the same events (`api_request`, `assistant_response`,
+`managed_settings_resolved`, `plugin_loaded`, `user_prompt`) and metrics
+(`active_time.total`, `cost.usage`, `session.count`, `token.usage`). The OTLP
+path does not test the telemetry-off variables.
+
+All three variables enable the disk-cache mode. In the 2.1.337 source,
+`DISABLE_TELEMETRY` and `DO_NOT_TRACK` give the same mode (`no-telemetry`).
+`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` gives `essential-traffic`, which
+turns off more. `DO_NOT_TRACK` is a convention of many tools, so every command
+from the Bash tool would inherit it. The user chose `DISABLE_TELEMETRY`.
+
+#### Frozen flag cache launcher (built)
+
+The `claude` wrapper of both builds has an opt-in launcher step,
+`nix/frozen-flags.sh`, and both builds install `ccpatch-flags`. The README
+documents the behaviour. Design decisions, from the user on 2026-12-14:
+`DISABLE_TELEMETRY`, opt-in through `CCPATCH_FROZEN_FLAGS_FILE` (or the
+Home Manager option `programs.ccpatch.frozenFlags`), and a manual refresh
+command with an age warning.
+
+Findings from the implementation, on stock 2.1.346:
+
+- `claude -p ""` without the variables fetches the flags and exits 1 before a
+  model request. `ccpatch-flags refresh` uses it.
+- The client does not save a fetch that equals the cache
+  (`syncRemoteEvalToDisk` in 2.1.337). So `cachedGrowthBookFeaturesAt` shows
+  when the snapshot changed, not when a process last fetched. A fetch that
+  only differs by an unserved key, such as `tengu_bg_low_mem_mb`, can keep the
+  key. A release that ignores the disk-cache variable would then leave the
+  cache unchanged and still not use it.
+- For that reason the wrapper does not trust the cache contents. On the first
+  start of each release it runs a probe twice in a throwaway config dir, with
+  the probe flag `tengu_kairos_push_notifications` true and false in the cache,
+  and checks the `PushNotification` tool in the `-p` init message. Only a
+  client that reads the cache follows both values. The model endpoint is a
+  closed port, so the probe sends no request. The probe passed on stock
+  2.1.301, 2.1.337 and 2.1.346.
+- To detect a process that ran without the variables, the wrapper checks at
+  each start that the cache still has the override values.
+
+Background test on stock 2.1.346, through the wrapper, with a throwaway config
+dir and two `--bg` dispatches:
+
+- With `tengu_bg_low_mem_mb: 1000000` the daemon logged
+  `bg: low memory (10364MB free) — retiring settled workers before spawning …`
+  and started no spare sessions.
+- With `0` it logged no low-memory line and started spare sessions.
+- The daemon, the PTY hosts, the spare sessions and the workers all had
+  `DISABLE_TELEMETRY=1` and the disk-cache variable in `/proc/<pid>/environ`.
+  `cachedGrowthBookFeaturesAt` did not change.
+
+A transient daemon stops only with `claude daemon stop --any`.
+
 ## Patch sets
 
 ### Background agents
@@ -548,7 +618,8 @@ default of 1024 MB applies.
 A frozen flag cache with the value `0`, or a number of MB, has the same effect
 as `CC_BG_LOW_MEM_MB`. The cost is a frozen cache for all flags.
 
-This was not tested against the daemon itself.
+Built and tested against the daemon; see
+[the launcher](#frozen-flag-cache-launcher-built).
 
 ### `catppuccin-syntax-scopes`
 
@@ -603,7 +674,9 @@ each part needs. Each line is a separate unit of work:
   work without it.
 - **Frozen flag cache:** item 7, built so that it can be tried. It is used only
   if OpenTelemetry export (`CLAUDE_CODE_ENABLE_TELEMETRY` and the `OTEL_*`
-  variables) still works while `DISABLE_TELEMETRY` is set.
+  variables) still works while `DISABLE_TELEMETRY` is set. It does; the
+  launcher is built (see
+  [OpenTelemetry with the frozen cache](#opentelemetry-with-the-frozen-cache)).
 - **Messaging plugin:** item 5 is research in that plugin's repository. An
   approved plugin channel is worth a look too, though it does not cover
   sessions dispatched from the agents view.

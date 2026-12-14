@@ -155,11 +155,11 @@ wrapped `-p` run fails with an unknown-option error; set
 ## Nix integration
 
 Consumers can pin an immutable release tag, for example
-`github:wlritchi/ccpatch/v2.1.301-ccpatch.3`, once that release is published. The
+`github:wlritchi/ccpatch/v2.1.301-ccpatch.4`, once that release is published. The
 lockfile records the exact commit. A release tag versions the patcher, proxy,
 launcher, and upstream binary together. Never move an existing release tag;
 increment the `ccpatch` revision for another release of the same Claude version.
-The Python package uses the corresponding PEP 440 version `2.1.301.post3`.
+The Python package uses the corresponding PEP 440 version `2.1.301.post4`.
 
 Use `packages.${system}.default` directly, or use `lib.mkPackages pkgs` or
 `overlays.default` to build with the consumer's package set. Consumers of the
@@ -209,6 +209,84 @@ export CC_BG_LOW_MEM_MB=0    # never retire workers for low memory
 The daemon reads the variable from its own process environment. Set it in the
 shell environment of the session that starts the daemon. A daemon that is
 already running keeps the value it started with.
+
+`CC_BG_LOW_MEM_MB` is a patch set, so the stock build ignores it. On the stock
+build, set the flag `tengu_bg_low_mem_mb` with the
+[frozen flag cache](#frozen-flag-cache).
+
+## Frozen flag cache
+
+Claude Code fetches remote feature flags at each start and keeps a copy in
+`cachedGrowthBookFeatures` in `.claude.json`. No setting or environment
+variable overrides a flag. The frozen flag cache is the one override that works
+on the stock build. It is opt-in, and it works with both builds.
+
+With `DISABLE_TELEMETRY=1` and the undocumented
+`CLAUDE_CODE_GB_DISK_CACHE_WHEN_TELEMETRY_OFF=1` in its process environment,
+Claude Code does not fetch flags. It reads them from the cache. When
+`CCPATCH_FROZEN_FLAGS_FILE` names a JSON object of flag values, the `claude`
+wrapper does these steps before each start:
+
+1. On the first start of each Claude Code release, it runs the release twice
+   in a throwaway config directory to make sure that the release reads the
+   cache (about 5 seconds). It keeps the result in
+   `$XDG_STATE_HOME/ccpatch/frozen-flags/probes`.
+2. If the config directory has no flag snapshot, it fetches one.
+3. It merges the overrides into the cache.
+4. It exports the two variables. The background daemon, its spare sessions, and
+   its workers inherit them from the client that starts the daemon.
+
+```sh
+printf '{"tengu_bg_low_mem_mb": 0}\n' >~/.config/ccpatch/flag-overrides.json
+export CCPATCH_FROZEN_FLAGS_FILE=~/.config/ccpatch/flag-overrides.json
+```
+
+With Home Manager:
+
+```nix
+programs.ccpatch.frozenFlags = {
+  enable = true;
+  overrides.tengu_bg_low_mem_mb = 0;
+};
+```
+
+This writes `~/.config/ccpatch/flag-overrides.json` and sets
+`CCPATCH_FROZEN_FLAGS_FILE` in `home.sessionVariables`, which only new login
+shells read.
+
+`ccpatch-flags` comes with both builds:
+
+- `ccpatch-flags refresh` fetches the current flags and merges the overrides
+  again. Run it when the wrapper says that the snapshot is old (after 14 days;
+  set `CCPATCH_FROZEN_FLAGS_MAX_AGE_DAYS`, `0` turns the warning off).
+- `ccpatch-flags status` shows the snapshot age and each override with its
+  cached value.
+- `ccpatch-flags check` runs the release check again.
+
+The costs:
+
+- Claude Code telemetry to Anthropic is off. OpenTelemetry export
+  (`CLAUDE_CODE_ENABLE_TELEMETRY` and the `OTEL_*` variables) still works: on
+  stock 2.1.346 it exported the same events and metrics with and without the
+  frozen cache.
+- All flags stay at the snapshot until `ccpatch-flags refresh`. New server-side
+  rollouts do not arrive. Flags that a newer release adds get their compiled
+  defaults until a refresh.
+- Some flags never come from the cache; they keep their compiled defaults. In
+  2.1.337 there were 126 such flags. An override of one of them has no effect.
+- The variables work only in the process environment, not in the `env` block
+  of `settings.json`. A Claude process that starts without them, for example
+  from an unwrapped `claude` or a daemon that started before you set
+  `CCPATCH_FROZEN_FLAGS_FILE`, fetches the flags and overwrites the
+  overrides. The wrapper merges them again at the next start and prints a
+  warning. Stop an old daemon with `claude daemon stop --any`.
+- The variable is not documented and can go away in any release. If the
+  release check fails, the wrapper prints a warning, does not apply the
+  overrides, and lets the client fetch flags as usual.
+
+Differences from `CC_BG_LOW_MEM_MB` on the patched build: the value applies to
+all sessions of the config directory, and it changes only at the next daemon
+start.
 
 ## Nested shell text in worktree sessions
 

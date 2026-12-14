@@ -7,6 +7,7 @@
   fetchurl,
   claude-wrapper,
   ccpatch-plugin,
+  frozen-flags,
 }:
 
 let
@@ -56,6 +57,7 @@ stdenvNoCC.mkDerivation {
     runHook preInstall
     install -Dm755 ./claude "$out/libexec/claude-code/claude"
     install -Dm755 "$wrapperPath" "$out/bin/claude"
+    install -Dm755 ${frozen-flags.command} "$out/bin/ccpatch-flags"
     runHook postInstall
   '';
 

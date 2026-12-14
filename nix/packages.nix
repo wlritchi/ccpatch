@@ -8,18 +8,20 @@ let
       inherit cc-openai-proxy;
     };
     claude-code-patched = pkgs.callPackage ./claude-code.nix {
-      inherit ccpatch claude-wrapper;
+      inherit ccpatch claude-wrapper frozen-flags;
     };
     ccpatch-plugin = pkgs.callPackage ./ccpatch-plugin.nix { };
     claude-code-stock = pkgs.callPackage ./claude-code-stock.nix {
-      inherit claude-wrapper ccpatch-plugin;
+      inherit claude-wrapper ccpatch-plugin frozen-flags;
     };
   };
-  # A function, not a package, so it is not in the output set.
+  # Not packages, so they are not in the output set.
+  frozen-flags = pkgs.callPackage ./frozen-flags.nix { };
   claude-wrapper = import ./claude-wrapper.nix {
     inherit (pkgs) lib stdenvNoCC bash;
     inherit (pkgs) bashInteractive;
     inherit (packages) cc-openai-proxy-launcher;
+    inherit frozen-flags;
   };
 in
 packages

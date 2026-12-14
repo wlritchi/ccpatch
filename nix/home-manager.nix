@@ -68,6 +68,26 @@ in
         description = "Proxy settings. Use credential file paths, not secret values.";
       };
     };
+    frozenFlags = {
+      enable = lib.mkEnableOption ''
+        the frozen flag cache. The `claude` wrapper stops remote flag fetches,
+        turns off Claude Code telemetry (`DISABLE_TELEMETRY`), and merges
+        `overrides` into the cached flags before each start. OpenTelemetry
+        export is not affected'';
+      overrides = lib.mkOption {
+        type = lib.types.attrsOf lib.types.anything;
+        default = { };
+        example = {
+          tengu_bg_low_mem_mb = 0;
+        };
+        description = "Remote feature flag values to keep, by flag name.";
+      };
+      maxAgeDays = lib.mkOption {
+        type = lib.types.ints.unsigned;
+        default = 14;
+        description = "Warn at start when the flag snapshot is older than this. 0 turns the warning off.";
+      };
+    };
   };
 
   config = lib.mkIf cfg.enable {
@@ -75,6 +95,14 @@ in
       cfg.package
       cfg.proxy.package
     ];
+
+    xdg.configFile."ccpatch/flag-overrides.json" = lib.mkIf cfg.frozenFlags.enable {
+      text = builtins.toJSON cfg.frozenFlags.overrides;
+    };
+    home.sessionVariables = lib.mkIf cfg.frozenFlags.enable {
+      CCPATCH_FROZEN_FLAGS_FILE = "${config.xdg.configHome}/ccpatch/flag-overrides.json";
+      CCPATCH_FROZEN_FLAGS_MAX_AGE_DAYS = toString cfg.frozenFlags.maxAgeDays;
+    };
 
     systemd.user.services.cc-openai-proxy =
       lib.mkIf (cfg.proxy.enable && pkgs.stdenv.hostPlatform.isLinux)

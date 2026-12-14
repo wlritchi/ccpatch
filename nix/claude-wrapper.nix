@@ -6,6 +6,7 @@
   bash,
   bashInteractive,
   cc-openai-proxy-launcher,
+  frozen-flags,
 }:
 
 {
@@ -40,6 +41,11 @@
   export CLAUDE_CODE_SHELL="''${CLAUDE_CODE_SHELL:-${bashInteractive}/bin/bash}"
 ''
 + preExec
+# Opt-in: the step does nothing unless CCPATCH_FROZEN_FLAGS_FILE is set.
++ ''
+  source ${frozen-flags.launcher}
+  ccpatch_frozen_flags_configure "${executable}" || true
+''
 + (
   if thinkingDisplay then
     ''

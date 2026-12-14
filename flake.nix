@@ -50,8 +50,12 @@
               ./pyproject.toml
               ./src
               ./tests
+              ./nix/claude-code.nix
               ./nix/claude-code-stock.nix
               ./nix/claude-wrapper.nix
+              ./nix/frozen-flags.nix
+              ./nix/frozen-flags.sh
+              ./nix/ccpatch-flags.sh
               ./nix/thinking-display.sh
               ./plugin/.claude-plugin/plugin.json
               ./plugin/hooks
@@ -75,6 +79,8 @@
                     ps.pytest-mock
                   ]))
                   pkgs.nodejs_24
+                  pkgs.jq
+                  pkgs.gawk
                 ];
               }
               ''

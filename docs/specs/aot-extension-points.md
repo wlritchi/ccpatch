@@ -585,6 +585,30 @@ and reduce the maintenance of patch anchors. This needs a check that the
 Item 6 changes how all first-party traffic flows. Until the open checks pass,
 it should be an option, off by default.
 
+## Decisions
+
+On 2026-12-14 the user split the work by the capability or compromise that
+each part needs. Each line is a separate unit of work:
+
+- **Mods, no compromise:** item 1.
+- **Mods, partial:** item 2, after item 1 exists. It must be tested against a
+  real retraction.
+- **Hidden CLI flag:** item 3.
+- **Managed settings:** item 4, and the other managed keys (`allowedChannelPlugins`,
+  `modelPricing`). Managed settings are not possible in all environments, so
+  this must be optional and must not be a requirement of other work.
+- **Gateway:** item 6 as a prototype. A gateway for all traffic is probably not
+  viable. Prototype the parts that it unlocks, and record which of them can
+  work without it.
+- **Frozen flag cache:** item 7, built so that it can be tried. It is used only
+  if OpenTelemetry export (`CLAUDE_CODE_ENABLE_TELEMETRY` and the `OTEL_*`
+  variables) still works while `DISABLE_TELEMETRY` is set.
+- **Messaging plugin:** item 5 is research in that plugin's repository. An
+  approved plugin channel is worth a look too, though it does not cover
+  sessions dispatched from the agents view.
+
+Item 8 is not planned.
+
 ## Open checks with real credentials
 
 - Do the served model catalog and `modelPicker` rows work under a real claude.ai

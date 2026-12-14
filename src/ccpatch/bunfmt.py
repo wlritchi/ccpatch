@@ -35,6 +35,18 @@ _STRINGS_OLD = 4
 _STRINGS_NEW = 6
 _TAIL = 4
 
+# Graph flags that ccpatch reads (Bun ``StandaloneModuleGraph.Flags``).
+_HAS_SOURCE_HASHES = 1 << 5
+_HAS_BUILTIN_BYTECODE = 1 << 6
+_HAS_BYTECODE_STRING_TABLE = 1 << 7
+_HAS_STARTUP_MODULE_COUNT = 1 << 8
+_HAS_MODULE_INFO_STRING_TABLE = 1 << 9
+_CROSS_COMPILED_BYTECODE = 1 << 10
+_HAS_PRELINKED_MODULE_GRAPH = 1 << 11
+_HAS_RUNTIME_OPTIONS = 1 << 12
+_HAS_LINKED_BYTECODE_PAYLOAD = 1 << 13
+_KNOWN_FLAGS = (1 << 14) - 1
+
 
 class BunFormatError(ValueError):
     """The byte stream does not match the expected Bun blob layout."""
@@ -46,6 +58,12 @@ class BunModule:
 
     ``module_info`` and ``bytecode_origin_path`` exist only in the new format;
     they are ignored when the blob's ``module_struct_size`` is the old size.
+
+    In a graph with a linked bytecode payload, a module's bytecode pointer runs
+    from its cache entry to the end of the payload that all modules share.
+    ``bytecode`` is then empty and ``linked_bytecode_entry`` holds the entry's
+    offset in the payload. Copying each of those ranges would use memory
+    proportional to modules x payload size.
     """
 
     name: bytes
@@ -55,6 +73,7 @@ class BunModule:
     module_info: bytes
     bytecode_origin_path: bytes
     tail: bytes  # 4 bytes: encoding, loader, moduleFormat, side
+    linked_bytecode_entry: int | None = None
 
     def is_entrypoint(self) -> bool:
         """True for the native CLI entry module (``cli.js`` / ``claude``)."""
@@ -96,6 +115,38 @@ def _string_at(blob: bytes, mlist: bytes, ptr_off: int) -> bytes:
     return blob[off : off + length]
 
 
+def _runtime_options_pos(flags: int, records: bytes, module_count: int) -> int:
+    """Offset in ``records`` of the runtime options record (Bun writes them in flag order)."""
+    pos = 0
+    if flags & _HAS_SOURCE_HASHES:
+        pos += 4 * module_count
+    if flags & _HAS_BUILTIN_BYTECODE:
+        count = _u32(records, pos)
+        pos += 4 + 12 * count
+    if flags & _HAS_BYTECODE_STRING_TABLE:
+        pos += 8
+    if flags & _HAS_STARTUP_MODULE_COUNT:
+        pos += 4
+    if flags & _HAS_MODULE_INFO_STRING_TABLE:
+        pos += 8
+    if flags & _HAS_PRELINKED_MODULE_GRAPH:
+        count = _u32(records, pos + 8)
+        pos += 12 + 4 * count
+    return pos
+
+
+def _linked_payload(flags: int, records: bytes, module_count: int) -> tuple[int, int]:
+    """Return the ``(offset, length)`` of the linked bytecode payload, if any."""
+    if not flags & _HAS_LINKED_BYTECODE_PAYLOAD:
+        return (0, 0)
+    pos = _runtime_options_pos(flags, records, module_count)
+    if flags & _HAS_RUNTIME_OPTIONS:
+        pos += 8
+    if len(records) < pos + 8:
+        raise BunFormatError("truncated linked bytecode payload record")
+    return struct.unpack_from("<II", records, pos)
+
+
 def _detect_struct_size(modules_list_len: int) -> int:
     fits_new = modules_list_len % SIZEOF_MODULE_NEW == 0
     fits_old = modules_list_len % SIZEOF_MODULE_OLD == 0
@@ -123,11 +174,26 @@ def parse_blob(blob: bytes) -> BunBlob:
     struct_size = _detect_struct_size(modules_len)
     n_strings = _STRINGS_NEW if struct_size == SIZEOF_MODULE_NEW else _STRINGS_OLD
     mlist = blob[modules_off : modules_off + modules_len]
+    extra_records = blob[modules_off + modules_len : cea_off] if flags & ~0xF else b""
+    payload_off, payload_len = _linked_payload(
+        flags, extra_records, len(mlist) // struct_size
+    )
+    payload_end = payload_off + payload_len
 
     modules: list[BunModule] = []
     for base in range(0, len(mlist) - struct_size + 1, struct_size):
+        bc_off, bc_len = struct.unpack_from(
+            "<II", mlist, base + 3 * SIZEOF_STRING_POINTER
+        )
+        linked_entry: int | None = None
+        if payload_len and bc_len and payload_off <= bc_off < payload_end:
+            if bc_off + bc_len != payload_end:
+                raise BunFormatError("module bytecode does not end with the payload")
+            linked_entry = bc_off - payload_off
         strings = [
-            _string_at(blob, mlist, base + k * SIZEOF_STRING_POINTER)
+            b""
+            if k == 3 and linked_entry is not None
+            else _string_at(blob, mlist, base + k * SIZEOF_STRING_POINTER)
             for k in range(n_strings)
         ]
         tail = mlist[base + n_strings * SIZEOF_STRING_POINTER : base + struct_size]
@@ -140,6 +206,7 @@ def parse_blob(blob: bytes) -> BunBlob:
                 module_info=strings[4] if n_strings == _STRINGS_NEW else b"",
                 bytecode_origin_path=strings[5] if n_strings == _STRINGS_NEW else b"",
                 tail=tail,
+                linked_bytecode_entry=linked_entry,
             )
         )
 
@@ -150,38 +217,28 @@ def parse_blob(blob: bytes) -> BunBlob:
         modules=tuple(modules),
         module_struct_size=struct_size,
         original=blob,
-        extra_records=blob[modules_off + modules_len : cea_off]
-        if flags & ~0xF
-        else b"",
+        extra_records=extra_records,
     )
 
 
 def _source_only(blob: BunBlob) -> BunBlob:
     """Remove graph-wide caches, but keep the compiled runtime policy."""
-    records = blob.extra_records
-    pos = 0
-    if blob.flags & (1 << 5):
-        pos += 4 * len(blob.modules)
-    if blob.flags & (1 << 6):
-        count = _u32(records, pos)
-        pos += 4 + 12 * count
-    if blob.flags & (1 << 7):
-        pos += 8
-    if blob.flags & (1 << 8):
-        pos += 4
-    if blob.flags & (1 << 9):
-        pos += 8
-    if blob.flags & (1 << 11):
-        count = _u32(records, pos + 8)
-        pos += 12 + 4 * count
-    runtime = records[pos : pos + 8] if blob.flags & (1 << 12) else b""
-    if blob.flags & ~0x1FFF:
+    if blob.flags & ~_KNOWN_FLAGS:
         raise BunFormatError("unsupported Bun graph flags")
+    records = blob.extra_records
+    pos = _runtime_options_pos(blob.flags, records, len(blob.modules))
+    runtime = records[pos : pos + 8] if blob.flags & _HAS_RUNTIME_OPTIONS else b""
     return replace(
         blob,
-        flags=blob.flags & (0xF | (1 << 10) | (1 << 12)),
+        flags=blob.flags & (0xF | _CROSS_COMPILED_BYTECODE | _HAS_RUNTIME_OPTIONS),
         modules=tuple(
-            replace(m, bytecode=b"", bytecode_origin_path=b"", module_info=b"")
+            replace(
+                m,
+                bytecode=b"",
+                bytecode_origin_path=b"",
+                module_info=b"",
+                linked_bytecode_entry=None,
+            )
             for m in blob.modules
         ),
         extra_records=runtime,
@@ -199,6 +256,8 @@ def rebuild_blob(blob: BunBlob) -> bytes:
         return blob.original
     if blob.flags & ~0xF and blob.extra_records:
         blob = _source_only(blob)
+    if any(m.linked_bytecode_entry is not None for m in blob.modules):
+        raise BunFormatError("cannot rebuild a linked bytecode payload")
     new_format = blob.is_new_format
     n_strings = _STRINGS_NEW if new_format else _STRINGS_OLD
 

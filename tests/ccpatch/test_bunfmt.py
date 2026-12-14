@@ -78,7 +78,7 @@ def test_swap_contents_changes_length_and_survives_round_trip() -> None:
 
     def patch(m: BunModule) -> BunModule | None:
         if m.is_entrypoint():
-            return BunModule(**{**m.__dict__, "contents": m.contents + b" /*patched*/"})
+            return replace(m, contents=m.contents + b" /*patched*/")
         return None
 
     patched = parse_blob(rebuild_blob(blob.map_modules(patch)))
@@ -90,7 +90,7 @@ def test_zeroing_bytecode_round_trips() -> None:
     blob = _blob(new=True)
 
     def drop_bytecode(m: BunModule) -> BunModule | None:
-        return BunModule(**{**m.__dict__, "bytecode": b"", "bytecode_origin_path": b""})
+        return replace(m, bytecode=b"", bytecode_origin_path=b"")
 
     rebuilt = parse_blob(rebuild_blob(blob.map_modules(drop_bytecode)))
     assert all(m.bytecode == b"" for m in rebuilt.modules)
@@ -142,3 +142,71 @@ def test_extended_graph_drops_caches_but_preserves_runtime_policy() -> None:
 def test_missing_trailer_rejected() -> None:
     with pytest.raises(BunFormatError):
         parse_blob(b"not a bun blob")
+
+
+def _linked_graph(payload: bytes, entries: tuple[int, ...]) -> bytes:
+    """Build a raw graph whose modules share one linked bytecode payload."""
+    data = bytearray(payload)
+    pointers: list[tuple[int, ...]] = []
+    for i, entry in enumerate(entries):
+        name_off = len(data)
+        data += b"/$bunfs/root/m%d.js" % i
+        name_len = len(data) - name_off
+        contents_off = len(data)
+        data += b"export const v=%d" % i
+        contents_len = len(data) - contents_off
+        pointers.append(
+            (
+                name_off,
+                name_len,
+                contents_off,
+                contents_len,
+                0,
+                0,
+                entry,
+                len(payload) - entry,
+                0,
+                0,
+                0,
+                0,
+            )
+        )
+    modules_off = len(data)
+    for ptrs in pointers:
+        data += struct.pack("<12I", *ptrs) + b"\x01\x01\x01\x00"
+    modules_len = len(data) - modules_off
+    data += struct.pack("<II", 1, 0x40000000)
+    data += struct.pack("<II", 0, len(payload)) + struct.pack(
+        "<6I", *[len(payload)] * 6
+    )
+    cea_off = len(data)
+    data += struct.pack(
+        "<QIIIIII", cea_off, modules_off, modules_len, 0, cea_off, 0, 0x300F
+    )
+    return bytes(data) + b"\n---- Bun! ----\n"
+
+
+def test_linked_bytecode_payload_is_not_copied_per_module() -> None:
+    raw = _linked_graph(b"\xbc" * 64, (0, 40))
+    blob = parse_blob(raw)
+    assert [m.linked_bytecode_entry for m in blob.modules] == [0, 40]
+    assert all(m.bytecode == b"" for m in blob.modules)
+    assert rebuild_blob(blob) == raw
+
+    edited = blob.map_modules(lambda m: replace(m, contents=m.contents + b";"))
+    rebuilt = parse_blob(rebuild_blob(edited))
+    assert rebuilt.flags == 0x100F
+    assert rebuilt.extra_records == struct.pack("<II", 1, 0x40000000)
+    assert all(m.linked_bytecode_entry is None for m in rebuilt.modules)
+    assert [m.contents for m in rebuilt.modules] == [
+        b"export const v=0;",
+        b"export const v=1;",
+    ]
+
+
+def test_linked_bytecode_must_end_with_the_payload() -> None:
+    raw = bytearray(_linked_graph(b"\xbc" * 64, (0, 40)))
+    modules_off = struct.unpack_from("<I", raw, len(raw) - 48 + 8)[0]
+    struct.pack_into("<I", raw, modules_off + 28, 23)
+    with pytest.raises(BunFormatError, match="end with the payload"):
+        parse_blob(bytes(raw))

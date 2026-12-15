@@ -183,7 +183,7 @@ def test_default_variant_boundaries(version: Version | None, modern: bool) -> No
     if modern:
         assert all(patch_set.applies_to(version) for patch_set in selected)
     if version in ((2, 1, 207), (2, 1, 208), (2, 1, 209), (2, 1, 210), (2, 1, 211)):
-        assert sum(len(patch_set.patches) for patch_set in selected) == 77
+        assert sum(len(patch_set.patches) for patch_set in selected) == 78
         assert selected[4].max_version is None
         assert BACKGROUND_PROVIDER_ENV_198.applies_to(version)
         assert THINKING_SUMMARIES_NONINTERACTIVE_198.applies_to(version)

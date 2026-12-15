@@ -121,6 +121,9 @@ _MULTI_PROVIDER_SRC = (
     "SCHEMAS=await Promise.all(TOOLS.map((TOOL)=>SERIALIZE(TOOL,{"
     "getToolPermissionContext:CTX.getToolPermissionContext,tools:ALLTOOLS,agents:CTX.agents,"
     "allowedAgentTypes:CTX.allowedAgentTypes,model:MODELID,deferLoading:DEFER(TOOL)})));"
+    "var SNAPSHOT=LAZY(()=>OBJECT({systemPrompt:ARRAY(STRING()),tools:ARRAY(OBJECT({"
+    "name:STRING(),description:STRING(),schema:RECORD(STRING(),UNKNOWN()).optional(),"
+    "server:STRING().optional()})).optional()}));"
 )
 
 _PROVIDER_ENV_SRC = (
@@ -1416,6 +1419,59 @@ def test_multi_provider_resume_preserves_default_exemption(
     assert restored["kind"] == ("ok" if exempt or allowed else "declined")
     if not exempt and not allowed:
         assert restored["reason"] == "not_allowed"
+
+
+_SNAPSHOT_TOOL_SCHEMA = (
+    "schema:RECORD(STRING(),UNKNOWN()).optional(),server:STRING().optional()"
+)
+
+
+def test_prompt_snapshot_reader_gets_schema_without_symbol_keys() -> None:
+    patched = MULTI_PROVIDER_SDK.apply(_MULTI_PROVIDER_SRC)
+    assert _SNAPSHOT_TOOL_SCHEMA not in patched
+    transform = re.search(
+        r"schema:UNKNOWN\(\)\.transform\((?P<transform>.+?)\)"
+        r"\.pipe\(RECORD\(STRING\(\),UNKNOWN\(\)\)\)\.optional\(\),"
+        r"server:STRING\(\)\.optional\(\)\}\)\)",
+        patched,
+    )
+    assert transform is not None
+    runtime = shutil.which("node") or shutil.which("bun")
+    if runtime is None:
+        pytest.skip("no node/bun to evaluate the snapshot schema transform")
+    script = (
+        f"const omit={transform['transform']};"
+        'const key=Symbol.for("ccpatch.attribution"),snapshot={commit:"c",pr:"p"};'
+        'const live={name:"Bash",input_schema:{type:"object"},[key]:snapshot};'
+        "const copy=omit(live),list=[1];"
+        "console.log(JSON.stringify({"
+        "symbols:Object.getOwnPropertySymbols(copy).length,"
+        "live:live[key]===snapshot,copy,"
+        "same:copy.input_schema===live.input_schema,"
+        'passThrough:[null,"text",list].map((value)=>omit(value)===value)}))'
+    )
+    result = subprocess.run(  # noqa: S603 - test intentionally runs the detected JS runtime
+        [runtime, "-e", script], capture_output=True, text=True, timeout=30, check=False
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {
+        "symbols": 0,
+        "live": True,
+        "copy": {"name": "Bash", "input_schema": {"type": "object"}},
+        "same": True,
+        "passThrough": [True, True, True],
+    }
+
+
+def test_prompt_snapshot_schema_anchor_fails_loudly() -> None:
+    source = _MULTI_PROVIDER_SRC.replace(
+        _SNAPSHOT_TOOL_SCHEMA, "schema:OBJECT({}).optional(),server:STRING().optional()"
+    )
+    assert source != _MULTI_PROVIDER_SRC
+    with pytest.raises(
+        PatchError, match="omit-attribution-symbol-from-prompt-snapshot"
+    ):
+        MULTI_PROVIDER_SDK.apply(source)
 
 
 def test_multi_provider_sdk_required_no_op_fails() -> None:

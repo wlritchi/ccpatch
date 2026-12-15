@@ -4405,6 +4405,28 @@ def _mark_multi_provider_compaction_source(match: re.Match[str]) -> str:
     )
 
 
+# The prompt snapshot keeps the live wire schema of each tool, and the Bash
+# schema has the attribution symbol. The snapshot reader validates each schema
+# with a Zod string record, and Zod rejects symbol keys. Give the record a copy
+# without symbol keys. The live schema keeps the symbol for the Z.ai route.
+_MULTI_PROVIDER_SNAPSHOT_TOOL_SCHEMA = re.compile(
+    rf"(?P<prefix>tools:{_ID}\({_ID}\(\{{name:{_ID}\(\),description:{_ID}\(\),schema:)"
+    rf"(?P<record>{_ID})\((?P<string>{_ID})\(\),(?P<unknown>{_ID})\(\)\)"
+    rf"(?P<suffix>\.optional\(\),server:{_ID}\(\)\.optional\(\)\}}\)\))"
+)
+
+
+def _omit_snapshot_schema_symbols(match: re.Match[str]) -> str:
+    record, string, unknown = match.group("record", "string", "unknown")
+    return (
+        match.group("prefix") + f"{unknown}().transform((_ccSchema)=>_ccSchema!==null&&"
+        'typeof _ccSchema==="object"&&!Array.isArray(_ccSchema)?'
+        "Object.fromEntries(Object.entries(_ccSchema)):_ccSchema)"
+        + f".pipe({record}({string}(),{unknown}()))"
+        + match.group("suffix")
+    )
+
+
 class _SDKPatchSet(PatchSet):
     @typing_override
     def apply(self, source: str) -> str:
@@ -4495,6 +4517,11 @@ MULTI_PROVIDER_SDK = _SDKPatchSet(
             "select-provider-attribution",
             re.compile(r"\A[\s\S]+\Z"),
             _thread_multi_provider_attribution,
+        ),
+        Patch(
+            "omit-attribution-symbol-from-prompt-snapshot",
+            _MULTI_PROVIDER_SNAPSHOT_TOOL_SCHEMA,
+            _omit_snapshot_schema_symbols,
         ),
         Patch(
             "mark-provider-compaction-source",

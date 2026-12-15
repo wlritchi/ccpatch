@@ -1,6 +1,6 @@
 # Spike: patching the AOT program natively
 
-Status: in progress, started 2026-12-14. Time box: one week. This is a spike,
+Status: done, 2026-12-14 to 2026-12-15. Time box: one week. This is a spike,
 not a commitment to ship native patches.
 
 Background: [aot-upstream-builds.md](aot-upstream-builds.md) (option C). From
@@ -16,8 +16,8 @@ What does one native patch cost per upstream release? Targets, in order:
 2. `background-low-memory-threshold`: the threshold in
    `let e=S("tengu_bg_low_mem_mb",1024)*1024*1024;if(e<=0)return{lowMem:!1,...}`.
 
-All evidence is static analysis of the npm platform packages. The analysis
-did not run an upstream binary.
+Most evidence is static analysis of the npm platform packages. A host test
+of linux-x64 2.1.347 is in [Status of validation](#status-of-validation).
 
 ## Findings: linux-x64
 
@@ -403,12 +403,42 @@ Estimate for the remaining 77 patches: not possible natively.
 
 ## Status of validation
 
-- Static checks only so far. Patched copies of the linux-x64 2.1.346 and
-  2.1.347 executables were written, and each edit decodes to the planned
-  instruction.
-- No patched or stock upstream executable has been run in this spike.
-  Validation on the host (start, a `-p` run against a mock server, and a check
-  that the patched sites execute) waits for the user's permission.
+Host test on 2026-12-15, linux-x64 2.1.347. The patched copy has 17 edits
+(85 bytes): `tengu_kairos_push_notifications`, `tengu_quiet_lantern` and
+`tengu_harbor` forced to `true`, `tengu_bg_low_mem_mb` forced to 0. Each run
+used a throwaway `CLAUDE_CONFIG_DIR` and a fake API key.
+
+- `--version` prints `2.1.347 (Claude Code)` for both builds.
+- Probe flag. The cache set `tengu_kairos_push_notifications`, and the model
+  port was closed. The table shows whether `PushNotification` is in the
+  `-p --output-format stream-json` init message:
+
+  | Build   | Frozen, `false` | Frozen, `true` | Live, `false` | Live, `true` |
+  | ------- | --------------- | -------------- | ------------- | ------------ |
+  | Stock   | absent          | present        | absent        | present      |
+  | Patched | present         | present        | present       | present      |
+
+  The patched build ignores the cache value for this flag. Stock follows
+  the cache in both modes, because the first `-p` turn does not wait for the
+  fetch.
+
+- A `-p` run against a recording mock gives the mocked reply with exit code 0
+  for both builds (one model request each).
+- Under gdb, with a breakpoint on each of the 17 patched instructions, a `-p`
+  run (`--permission-mode auto`) exited normally and hit only the first
+  push-notification site, 5 times. A `-p` run does not reach the other three
+  flags:
+  - `tengu_quiet_lantern` is read only when an auto-mode tool call has no
+    server verdict;
+  - `tengu_harbor` is read only when a channel is registered (`--channels`
+    in `-p` mode exits with code 1 before that);
+  - `tengu_bg_low_mem_mb` is read only in the background daemon.
+
+  These sites are checked statically only (decode, `value` site name,
+  completeness).
+
+- Not tested: arm64, Darwin (needs a Mac and a new signature), and an
+  interactive session.
 
 ## Tools
 

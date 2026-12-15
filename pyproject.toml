@@ -3,7 +3,7 @@ name = "ccpatch"
 version = "2.1.337.post3"
 description = "Claude Code binary patches and provider compatibility layer"
 requires-python = ">=3.12,<4.0"
-dependencies = ["lief>=0.17,<1; sys_platform == 'darwin'"]
+dependencies = ["lief>=0.17,<2; sys_platform == 'darwin'"]
 
 [project.scripts]
 ccpatch = "ccpatch.cli:main"

@@ -5066,14 +5066,32 @@ _HELD_DAEMON_CAPTURE = (
 )
 
 
+# A dispatch without the marker adds values to the held ones. It can set the
+# URL or availability key of a provider only together with the token of that
+# provider. Otherwise it could send a held token to a different URL.
+_HELD_PAIRED_KEYS = json.dumps(
+    {
+        key: definition["tokenEnv"]
+        for definition in _MULTI_PROVIDER_CATALOG_SOURCE
+        for key in (definition.get("baseURLEnv"), definition.get("availabilityEnv"))
+        if key is not None
+    },
+    separators=(",", ":"),
+)
+
+
 def _held_dispatch_intake(request: str) -> str:
     return (
         f"{{let _ccEnv={request}.d.reattachEnv;if(_ccEnv){{"
         f'let _ccComplete=_ccEnv.{HELD_CREDENTIALS_MARKER}==="1",'
-        f"_ccHeld=_ccComplete?{{}}:{{...{_HELD_GLOBAL}}};"
+        f"_ccHeld=_ccComplete?{{}}:{{...{_HELD_GLOBAL}}},"
+        f"_ccPairs={_HELD_PAIRED_KEYS};"
         f"delete _ccEnv.{HELD_CREDENTIALS_MARKER};"
-        f"for(let _ccKey of Object.keys(_ccEnv))if({_held_key_test('_ccKey')}){{"
-        "_ccHeld[_ccKey]=_ccEnv[_ccKey];delete _ccEnv[_ccKey]}"
+        "let _ccKeys=Object.keys(_ccEnv);"
+        f"for(let _ccKey of _ccKeys)if({_held_key_test('_ccKey')}){{"
+        "if(_ccComplete||!Object.hasOwn(_ccPairs,_ccKey)||"
+        "_ccKeys.includes(_ccPairs[_ccKey]))_ccHeld[_ccKey]=_ccEnv[_ccKey];"
+        "delete _ccEnv[_ccKey]}"
         f"{_HELD_GLOBAL}=Object.freeze(_ccHeld)}}}}"
     )
 

@@ -155,11 +155,11 @@ wrapped `-p` run fails with an unknown-option error; set
 ## Nix integration
 
 Consumers can pin an immutable release tag, for example
-`github:wlritchi/ccpatch/v2.1.337-ccpatch.2`, once that release is published. The
+`github:wlritchi/ccpatch/v2.1.337-ccpatch.3`, once that release is published. The
 lockfile records the exact commit. A release tag versions the patcher, proxy,
 launcher, and upstream binary together. Never move an existing release tag;
 increment the `ccpatch` revision for another release of the same Claude version.
-The Python package uses the corresponding PEP 440 version `2.1.337.post2`.
+The Python package uses the corresponding PEP 440 version `2.1.337.post3`.
 
 Use `packages.${system}.default` directly, or use `lib.mkPackages pkgs` or
 `overlays.default` to build with the consumer's package set. Consumers of the
@@ -348,7 +348,8 @@ state:
   values that it started with. A dispatch from a session replaces the values,
   so a token that you remove is removed from the daemon as well. A dispatch
   from a tool or hook environment, for example `claude --bg` in a Bash tool,
-  only adds or updates values, because that environment has no tokens. The
+  only adds or updates values, because that environment has no tokens. Such a
+  dispatch can change the proxy URL only together with the proxy token. The
   values end with the daemon process.
 
 Missing or expired tokens do not cause fallback to the primary account or another

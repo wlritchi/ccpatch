@@ -153,7 +153,10 @@ code are in different bundle modules.
   check:
   - remove every extra-credential key and the marker from `g.d.reattachEnv`
   - if the marker is present, replace the map with the removed values
-  - if the marker is absent, add the removed values to the map
+  - if the marker is absent, add the removed values to the map. A provider's
+    `baseURLEnv` or `availabilityEnv` value is added only if the same dispatch
+    also carries that provider's `tokenEnv`. Otherwise such a dispatch could
+    send a held token to a different URL.
 
   The job handle's in-memory `dispatch` then holds no copy, and the map is the
   daemon's only copy. The change occurs after the stale-socket check, so a

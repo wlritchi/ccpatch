@@ -180,6 +180,18 @@ def test_dispatch_replaces_or_merges_the_held_values() -> None:
         "assert.deepEqual(globalThis.__ccHeldCredentials,{CLAUDE_CODE_OAUTH_TOKEN_1:"
         '"old",CC_KIMI_AUTH_TOKEN:"kimi",CC_OPENAI_PROXY_AUTH_TOKEN:"bearer"});'
         'assert.deepEqual(dispatched.at(-1).reattachEnv,{X:"kept"});'
+        # Without the marker, a provider URL needs the token of that provider,
+        # so that a held token cannot go to a different URL.
+        'await Hn(request({CC_OPENAI_PROXY_EFFECTIVE_URL:"http://elsewhere",'
+        'CC_OPENAI_AVAILABLE:"1"}),e,"key");'
+        'assert.equal("CC_OPENAI_PROXY_EFFECTIVE_URL" in globalThis.__ccHeldCredentials,!1);'
+        'assert.equal("CC_OPENAI_AVAILABLE" in globalThis.__ccHeldCredentials,!1);'
+        'assert.deepEqual(dispatched.at(-1).reattachEnv,{});'
+        'await Hn(request({CC_OPENAI_PROXY_EFFECTIVE_URL:"http://proxy",'
+        'CC_OPENAI_PROXY_AUTH_TOKEN:"bearer-2"}),e,"key");'
+        "assert.equal(globalThis.__ccHeldCredentials.CC_OPENAI_PROXY_EFFECTIVE_URL,"
+        '"http://proxy");'
+        'assert.equal(globalThis.__ccHeldCredentials.CC_OPENAI_PROXY_AUTH_TOKEN,"bearer-2");'
         # A complete set replaces the values.
         'await Hn(request({CLAUDE_CODE_OAUTH_TOKEN_1:"new",CCPATCH_BG_CREDENTIALS:"1"}),'
         'e,"key");'

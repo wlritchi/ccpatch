@@ -29,6 +29,12 @@ const DEFAULT_MODEL = "gpt-6.2-sol";
 const DEFAULT_FABLE_MODEL = "gpt-6.3-astra";
 const DEFAULT_SONNET_MODEL = "gpt-6.1-terra";
 const DEFAULT_HAIKU_MODEL = "gpt-6-luna";
+// pi-ai takes context_window (272k or 500k, the Codex CLI default) from
+// /backend-api/codex/models. The backend accepts input up to
+// max_context_window, and ccpatch reports that value to Claude Code as the
+// context window. streamSimple computes max_output_tokens as contextWindow
+// minus input. With the pi-ai value, a long prompt would get almost no output.
+const CODEX_MAX_CONTEXT_WINDOW = 872_000;
 const MAX_BODY_BYTES = 64 * 1024 * 1024;
 const TOOL_ID_PREFIX = "ccpatch_tc1_";
 const CODEX_TOOL_CALL_PROVIDERS = new Set(["openai", "openai-codex", "opencode"]);
@@ -1407,7 +1413,13 @@ async function assertKnownModel(modelName, catalog = undefined) {
     throw httpError(400, `unknown ${DEFAULT_PROVIDER} model: ${modelId}`);
   }
   assertTokenizerMappings([model]);
-  return { model, modelId, models };
+  return { model: withCodexContextWindow(model), modelId, models };
+}
+
+function withCodexContextWindow(model) {
+  if (model.provider !== DEFAULT_PROVIDER) return model;
+  if ((model.contextWindow ?? 0) >= CODEX_MAX_CONTEXT_WINDOW) return model;
+  return { ...model, contextWindow: CODEX_MAX_CONTEXT_WINDOW };
 }
 
 async function handleCountTokens(req, res) {
@@ -1626,6 +1638,7 @@ export {
   usageLimitError,
   wantsStreaming,
   warnUnknownBetas,
+  withCodexContextWindow,
 };
 
 async function main() {

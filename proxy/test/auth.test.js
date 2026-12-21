@@ -16,6 +16,7 @@ import {
   probeOpenAiAuth,
   route,
   serverErrorDiagnostic,
+  withCodexContextWindow,
 } from "../bin/cc-openai-proxy.js";
 
 function req(headers = {}) {
@@ -244,6 +245,28 @@ test("probeOpenAiAuth accepts the installed pi-ai Models API shape", async () =>
     const { tiers, ...base } = model?.cost ?? {};
     assert.deepEqual(base, cost, id);
   }
+});
+
+test("Codex models get the backend's maximum context window for the output clamp", async () => {
+  const { createModels } = await import("@earendil-works/pi-ai");
+  const { openaiCodexProvider } = await import("@earendil-works/pi-ai/providers/openai-codex");
+  const { clampMaxTokensToContext } = await import("@earendil-works/pi-ai/api/simple-options");
+  const models = createModels();
+  models.setProvider(openaiCodexProvider());
+  const astra = models.getModel("openai-codex", "gpt-6.3-astra");
+  assert.equal(astra.contextWindow, 272000);
+  const wide = withCodexContextWindow(astra);
+  assert.equal(wide.contextWindow, 872000);
+  assert.equal(astra.contextWindow, 272000);
+  assert.deepEqual({ ...wide, contextWindow: astra.contextWindow }, astra);
+
+  // About 457k estimated input tokens: above pi-ai's window, below the backend's.
+  const context = { messages: [{ role: "user", content: "word ".repeat(320000), timestamp: 0 }] };
+  assert.equal(clampMaxTokensToContext(astra, context, 128000), 1);
+  assert.equal(clampMaxTokensToContext(wide, context, 128000), 128000);
+
+  const other = { id: "x", provider: "other", contextWindow: 1000 };
+  assert.equal(withCodexContextWindow(other), other);
 });
 
 test("capability route sanitizes operational probe failures", async (t) => {

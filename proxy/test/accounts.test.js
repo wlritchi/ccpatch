@@ -474,6 +474,9 @@ test("messages fail over to another account before the response head is written"
   assert.match(res.body, /event: message_stop/);
   assert.equal(streamCalls.length, 2);
   assert.equal(streamCalls[0].options.sessionId, "session-9");
+  assert.equal(streamCalls[0].model.contextWindow, 872000);
+  assert.equal(streamCalls[0].model.id, MODEL.id);
+  assert.equal(MODEL.contextWindow, undefined);
   assert.equal(typeof streamCalls[0].options.fetch, "function");
   assert.equal(typeof streamCalls[0].options.onResponse, "function");
   assert.equal(pool.accounts[0].limitedUntil, (NOW_S + 4000) * 1000);

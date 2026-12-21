@@ -2539,12 +2539,16 @@ _MULTI_PROVIDER_CATALOG_SOURCE: tuple[MultiProviderDefinition, ...] = (
         "tokenEnv": "CC_OPENAI_PROXY_AUTH_TOKEN",
         "availabilityEnv": "CC_OPENAI_AVAILABLE",
         "defaultHeaders": {},
+        # The Codex backend's /models lists context_window (272k or 500k, the
+        # Codex CLI default) and max_context_window (872k). The backend accepts
+        # input up to max_context_window, so contextWindow uses that value.
+        # longPrompt prices requests above 272k.
         "models": (
             {
                 "wireModel": "gpt-6.3-astra",
                 "label": "GPT-6.3 Astra",
                 "description": "OpenAI Codex model",
-                "contextWindow": 272_000,
+                "contextWindow": 872_000,
                 "maxOutputTokens": 128_000,
                 "costs": {
                     "inputTokens": 8,
@@ -2567,7 +2571,7 @@ _MULTI_PROVIDER_CATALOG_SOURCE: tuple[MultiProviderDefinition, ...] = (
                 "hidden": True,
                 "label": "GPT-6.2 Astra",
                 "description": "OpenAI Codex model",
-                "contextWindow": 272_000,
+                "contextWindow": 872_000,
                 "maxOutputTokens": 128_000,
                 "costs": {
                     "inputTokens": 8,
@@ -2590,7 +2594,7 @@ _MULTI_PROVIDER_CATALOG_SOURCE: tuple[MultiProviderDefinition, ...] = (
                 "hidden": True,
                 "label": "GPT-6 Astra",
                 "description": "OpenAI Codex model",
-                "contextWindow": 272_000,
+                "contextWindow": 872_000,
                 "maxOutputTokens": 128_000,
                 "costs": {
                     "inputTokens": 10,
@@ -2612,7 +2616,7 @@ _MULTI_PROVIDER_CATALOG_SOURCE: tuple[MultiProviderDefinition, ...] = (
                 "wireModel": "gpt-6.2-sol",
                 "label": "GPT-6.2 Sol",
                 "description": "OpenAI Codex model",
-                "contextWindow": 272_000,
+                "contextWindow": 872_000,
                 "maxOutputTokens": 128_000,
                 "costs": {
                     "inputTokens": 2,
@@ -2635,7 +2639,7 @@ _MULTI_PROVIDER_CATALOG_SOURCE: tuple[MultiProviderDefinition, ...] = (
                 "hidden": True,
                 "label": "GPT-6.1 Sol",
                 "description": "OpenAI Codex model",
-                "contextWindow": 272_000,
+                "contextWindow": 872_000,
                 "maxOutputTokens": 128_000,
                 "costs": {
                     "inputTokens": 2,
@@ -2658,7 +2662,7 @@ _MULTI_PROVIDER_CATALOG_SOURCE: tuple[MultiProviderDefinition, ...] = (
                 "hidden": True,
                 "label": "GPT-6 Sol",
                 "description": "OpenAI Codex model",
-                "contextWindow": 272_000,
+                "contextWindow": 872_000,
                 "maxOutputTokens": 128_000,
                 "costs": {
                     "inputTokens": 2,
@@ -2680,7 +2684,7 @@ _MULTI_PROVIDER_CATALOG_SOURCE: tuple[MultiProviderDefinition, ...] = (
                 "wireModel": "gpt-6-luna",
                 "label": "GPT-6 Luna",
                 "description": "OpenAI Codex model",
-                "contextWindow": 272_000,
+                "contextWindow": 872_000,
                 "maxOutputTokens": 128_000,
                 "costs": {
                     "inputTokens": 0.1,
@@ -2702,7 +2706,7 @@ _MULTI_PROVIDER_CATALOG_SOURCE: tuple[MultiProviderDefinition, ...] = (
                 "wireModel": "gpt-6.1-terra",
                 "label": "GPT-6.1 Terra",
                 "description": "OpenAI Codex model",
-                "contextWindow": 272_000,
+                "contextWindow": 872_000,
                 "maxOutputTokens": 128_000,
                 "costs": {
                     "inputTokens": 1,
@@ -2725,7 +2729,7 @@ _MULTI_PROVIDER_CATALOG_SOURCE: tuple[MultiProviderDefinition, ...] = (
                 "hidden": True,
                 "label": "GPT-5.6 Sol",
                 "description": "OpenAI Codex model",
-                "contextWindow": 272_000,
+                "contextWindow": 872_000,
                 "maxOutputTokens": 128_000,
                 "costs": {
                     "inputTokens": 5,
@@ -2748,7 +2752,7 @@ _MULTI_PROVIDER_CATALOG_SOURCE: tuple[MultiProviderDefinition, ...] = (
                 "hidden": True,
                 "label": "GPT-5.6 Terra",
                 "description": "OpenAI Codex model",
-                "contextWindow": 272_000,
+                "contextWindow": 872_000,
                 "maxOutputTokens": 128_000,
                 "costs": {
                     "inputTokens": 2,
@@ -2771,7 +2775,7 @@ _MULTI_PROVIDER_CATALOG_SOURCE: tuple[MultiProviderDefinition, ...] = (
                 "hidden": True,
                 "label": "GPT-5.6 Luna",
                 "description": "OpenAI Codex model",
-                "contextWindow": 272_000,
+                "contextWindow": 872_000,
                 "maxOutputTokens": 128_000,
                 "costs": {
                     "inputTokens": 0.2,

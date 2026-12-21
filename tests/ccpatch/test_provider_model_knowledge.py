@@ -40,7 +40,7 @@ def test_provider_catalog_extends_native_knowledge() -> None:
         + 'for(const model of ["openai:future","gpt-6-astra","unknown",'
         + '"OPENAI:gpt-6-astra","openai:gpt-6-astra[1m]"])'
         + "assert.equal(knowledge.isKnown(model),false);"
-        + 'assert.equal(_ccMultiProviderCatalogInfo("openai:gpt-6-astra").contextWindow,272000);'
+        + 'assert.equal(_ccMultiProviderCatalogInfo("openai:gpt-6-astra").contextWindow,872000);'
         + "assert.equal(nativeCalls,6);"
     )
     subprocess.run(  # noqa: S603
@@ -103,7 +103,7 @@ def test_native_window_classification_and_startup_notice(patched: bool) -> None:
         + 'assert.equal(yL("claude-fable-5"),null);'
         + 'assert.equal(zv("openai:gpt-6-astra",100000).source,"settings");'
         + 'assert.equal(zv("openai:gpt-6-astra",100000).window,100000);'
-        + 'assert.equal(zv("openai:gpt-6-astra").window,272000);'
+        + 'assert.equal(zv("openai:gpt-6-astra").window,872000);'
         + (
             f'for(const row of {_MULTI_PROVIDER_CATALOG})'
             + '{assert.equal(zv(row.value).source,"auto");assert.equal(yL(row.value),null);}'

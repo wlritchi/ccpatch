@@ -155,11 +155,11 @@ wrapped `-p` run fails with an unknown-option error; set
 ## Nix integration
 
 Consumers can pin an immutable release tag, for example
-`github:wlritchi/ccpatch/v2.1.337-ccpatch.3`, once that release is published. The
+`github:wlritchi/ccpatch/v2.1.337-ccpatch.4`, once that release is published. The
 lockfile records the exact commit. A release tag versions the patcher, proxy,
 launcher, and upstream binary together. Never move an existing release tag;
 increment the `ccpatch` revision for another release of the same Claude version.
-The Python package uses the corresponding PEP 440 version `2.1.337.post3`.
+The Python package uses the corresponding PEP 440 version `2.1.337.post4`.
 
 Use `packages.${system}.default` directly, or use `lib.mkPackages pkgs` or
 `overlays.default` to build with the consumer's package set. Consumers of the

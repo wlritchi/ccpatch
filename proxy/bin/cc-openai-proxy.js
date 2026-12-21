@@ -25,9 +25,9 @@ import { loadProxyToken, proxyAuthDiagnostic, resolveProxyAuthConfig } from "./p
 const DEFAULT_HOST = "127.0.0.1";
 const DEFAULT_PORT = 17780;
 const DEFAULT_PROVIDER = "openai-codex";
-const DEFAULT_MODEL = "gpt-6.1-sol";
-const DEFAULT_FABLE_MODEL = "gpt-6-astra";
-const DEFAULT_SONNET_MODEL = "gpt-5.6-terra";
+const DEFAULT_MODEL = "gpt-6.2-sol";
+const DEFAULT_FABLE_MODEL = "gpt-6.3-astra";
+const DEFAULT_SONNET_MODEL = "gpt-6.1-terra";
 const DEFAULT_HAIKU_MODEL = "gpt-6-luna";
 const MAX_BODY_BYTES = 64 * 1024 * 1024;
 const TOOL_ID_PREFIX = "ccpatch_tc1_";
@@ -40,8 +40,6 @@ const TOKENIZER_ENCODING_BY_MODEL = Object.freeze({
   // OpenAI maps GPT-5 to o200k_base in tiktoken. Apply that encoding to newer
   // pi GPT-5 and GPT-6 catalog entries as provisional policy until OpenAI
   // publishes model-specific mappings for these exact IDs.
-  "gpt-5.3-codex-spark": "o200k_base",
-  "gpt-5.5": "o200k_base",
   "gpt-5.6-luna": "o200k_base",
   "gpt-5.6-sol": "o200k_base",
   "gpt-5.6-terra": "o200k_base",
@@ -49,6 +47,10 @@ const TOKENIZER_ENCODING_BY_MODEL = Object.freeze({
   "gpt-6-luna": "o200k_base",
   "gpt-6-sol": "o200k_base",
   "gpt-6.1-sol": "o200k_base",
+  "gpt-6.1-terra": "o200k_base",
+  "gpt-6.2-astra": "o200k_base",
+  "gpt-6.2-sol": "o200k_base",
+  "gpt-6.3-astra": "o200k_base",
 });
 
 let accountPoolPromise;

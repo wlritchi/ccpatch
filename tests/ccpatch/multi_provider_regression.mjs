@@ -197,7 +197,7 @@ assert.deepEqual(
   ["WebFetch", "Read", "mcp__docs__search"],
 );
 
-assert.equal(api.catalog.length, 18);
+assert.equal(api.catalog.length, 22);
 assert.ok(api.catalog.every(({ value }) => !value.startsWith("kimi:")));
 assert.equal(api.catalogInfo("kimi:kimi-k3"), api.catalogInfo("moonshot:kimi-k3"));
 assert.equal(api.catalogInfo("moonshot:kimi-k3").description, "Moonshot general-purpose model");
@@ -210,8 +210,12 @@ assert.deepEqual(normalize(api.attribution("kimi:kimi-k3", "Claude")), {
 assert.equal(api.toolAllowed("kimi:kimi-k3", { name: "WebSearch" }), false);
 for (const [model, label, domain] of [
   ["openai:gpt-5.6-sol", "GPT-5.6 Sol", "openai.com"],
+  ["openai:gpt-6.3-astra", "GPT-6.3 Astra", "openai.com"],
+  ["openai:gpt-6.2-astra", "GPT-6.2 Astra", "openai.com"],
   ["openai:gpt-6-astra", "GPT-6 Astra", "openai.com"],
+  ["openai:gpt-6.2-sol", "GPT-6.2 Sol", "openai.com"],
   ["openai:gpt-6.1-sol", "GPT-6.1 Sol", "openai.com"],
+  ["openai:gpt-6.1-terra", "GPT-6.1 Terra", "openai.com"],
   ["openai:gpt-6-sol", "GPT-6 Sol", "openai.com"],
   ["openai:gpt-6-luna", "GPT-6 Luna", "openai.com"],
   ["moonshot:kimi-k3.1-pro", "Kimi K3.1 Pro", "moonshot.ai"],
@@ -240,10 +244,14 @@ const expectedLimits = new Map([
   ["zai:glm-4.5-air", [131072, 98304]],
   ["minimax:MiniMax-M3", [1048576, 512000]],
   ["minimax:MiniMax-M2.7", [204800, 131072]],
+  ["openai:gpt-6.3-astra", [272000, 128000]],
+  ["openai:gpt-6.2-astra", [272000, 128000]],
   ["openai:gpt-6-astra", [272000, 128000]],
+  ["openai:gpt-6.2-sol", [272000, 128000]],
   ["openai:gpt-6.1-sol", [272000, 128000]],
   ["openai:gpt-6-sol", [272000, 128000]],
   ["openai:gpt-6-luna", [272000, 128000]],
+  ["openai:gpt-6.1-terra", [272000, 128000]],
   ["openai:gpt-5.6-sol", [272000, 128000]],
   ["openai:gpt-5.6-terra", [272000, 128000]],
   ["openai:gpt-5.6-luna", [272000, 128000]],
@@ -277,10 +285,10 @@ credentials.CC_OPENAI_AVAILABLE = "1";
 assert.deepEqual(
   Array.from(api.pickerCatalog(), ({ value }) => value),
   [
-    "openai:gpt-6-astra",
-    "openai:gpt-6.1-sol",
+    "openai:gpt-6.3-astra",
+    "openai:gpt-6.2-sol",
     "openai:gpt-6-luna",
-    "openai:gpt-5.6-terra",
+    "openai:gpt-6.1-terra",
     "moonshot:kimi-k3.1-pro",
     "zai:glm-5.3",
     "zai:glm-5.3-flash",
@@ -288,8 +296,12 @@ assert.deepEqual(
   ],
 );
 for (const hidden of [
+  "openai:gpt-6.2-astra",
+  "openai:gpt-6-astra",
+  "openai:gpt-6.1-sol",
   "openai:gpt-6-sol",
   "openai:gpt-5.6-sol",
+  "openai:gpt-5.6-terra",
   "openai:gpt-5.6-luna",
   "moonshot:kimi-k3",
   "moonshot:kimi-k2.7-code",
@@ -302,7 +314,7 @@ for (const hidden of [
   assert.equal(api.catalogInfo(hidden)?.hidden, true, hidden);
   assert.equal(api.modelInfo(hidden)?.provider, hidden.split(":")[0], hidden);
 }
-assert.equal(api.catalog.filter(({ hidden }) => hidden === true).length, 10);
+assert.equal(api.catalog.filter(({ hidden }) => hidden === true).length, 14);
 delete credentials.CC_ZAI_AUTH_TOKEN;
 delete credentials.CC_MINIMAX_AUTH_TOKEN;
 delete credentials.CC_OPENAI_PROXY_AUTH_TOKEN;
@@ -503,14 +515,22 @@ for (const [model, provider] of [
   ["glm-5-turbo", "zai"],
   ["minimax:MiniMax-M2.7", "minimax"],
   ["MiniMax-M2.7", "minimax"],
+  ["openai:gpt-6.3-astra", "openai"],
+  ["gpt-6.3-astra", "openai"],
+  ["openai:gpt-6.2-astra", "openai"],
+  ["gpt-6.2-astra", "openai"],
   ["openai:gpt-6-astra", "openai"],
   ["gpt-6-astra", "openai"],
+  ["openai:gpt-6.2-sol", "openai"],
+  ["gpt-6.2-sol", "openai"],
   ["openai:gpt-6.1-sol", "openai"],
   ["gpt-6.1-sol", "openai"],
   ["openai:gpt-6-sol", "openai"],
   ["gpt-6-sol", "openai"],
   ["openai:gpt-6-luna", "openai"],
   ["gpt-6-luna", "openai"],
+  ["openai:gpt-6.1-terra", "openai"],
+  ["gpt-6.1-terra", "openai"],
   ["openai:gpt-5.6-sol", "openai"],
   ["gpt-5.6-sol", "openai"],
   ["openai:gpt-5.6-terra", "openai"],

@@ -50,7 +50,7 @@ is off by default; set `programs.ccpatch.proxy.enable = true` to run it anyway.
 
 The stock wrapper loads the ccpatch plugin in `plugin/` (the `ccpatch-plugin`
 package). The plugin is a set of mods: hooks modules that run inside Claude
-Code. They give the stock executable four behaviours of the patched build, with
+Code. They give the stock executable five behaviours of the patched build, with
 a different user interface in places. The wrapper adds the plugin to
 `CLAUDE_CODE_PLUGIN_DIRS` and keeps the directories that are already in that
 variable. Set `CCPATCH_MODS=0` to start without the mods.
@@ -122,6 +122,58 @@ Differences from the `compact-session-tool` patch set:
 - A subagent's call is refused. If the user interrupts the turn, the compaction
   does not run.
 
+#### Retraction archive
+
+Stock Claude Code removes some rows from the main transcript file after it
+writes them: a retraction. It does this, for example, when the model's reply
+asks for a tool call but has none, and Claude Code retries the request. Stock
+keeps no copy. The mod copies each row of the main conversation as Claude Code
+stores it. When a turn ends, and again one second later, it compares the copies
+with the transcript file. For each row that the file no longer has, and that a
+later row of the file follows, the mod writes:
+
+- a file `<session id>/ccpatch-retracted/<row uuid>.json` beside the transcript
+  file, in the session's folder. It holds the row as stored (its type, role and
+  content blocks: text, thinking, tool calls and tool results), the uuids of the
+  rows of the file before and after it, the other rows retracted with it, and
+  when the mod copied the row and found it missing;
+- one system row per check in the transcript, named `ccpatch.retracted`. The
+  transcript shows its first line, dim ("ccpatch kept 2 retracted rows
+  (thinking, text)"). The transcript view (ctrl+o) shows the retracted content,
+  up to 20000 characters. The row's data holds the same records as the files,
+  without the content when it is larger than 90000 characters.
+
+Claude Code loads the row on resume and never sends it to the model. The model
+can read the files and the transcript with its own tools. The files stay as long
+as the session's folder does.
+
+`/compact` keeps the earlier rows in the file, but Claude Code can later rewrite
+the file without the rows before a compaction. The mod does not archive those
+rows. It checks before each compaction and before a session swap (`/clear`,
+`/resume`). It does not watch
+subagents: stock keeps the retracted rows of a subagent in its transcript.
+
+Differences from the `retraction-archive` patch set:
+
+- The mod keeps the row as stored, not the whole transcript record: no parent
+  uuid, timestamps, structured tool result or the live version of the row.
+  Placement is the uuids of the rows before and after, not indices.
+- The archive is a system row of the stock format and a set of files. The
+  patched build puts a `ccpatch-retracted` record in place of the removed row.
+- The mod finds a retraction only when the turn ends. If the session ends
+  within one second of that, the retraction can be lost. A retraction that no
+  later row follows is found at the next turn.
+- In a `-p` run, Claude Code does not always store the system row of the last
+  turn, so only the files have the archive.
+- Display code cannot read the archive from the process: there is no
+  `__ccpatchRuntime.retractions.snapshot`. It reads the files or the system
+  rows.
+
+The patched build does not load the plugin. If you load it there, the mod skips
+rows that the patch set already archived. The mod was tested with a malformed
+tool call reply on stock 2.1.337, 2.1.346 and 2.1.354, in `-p` and interactive
+sessions.
+
 ### Thinking summaries in `-p` runs
 
 Stock Claude Code requests summarized thinking in interactive sessions and in
@@ -155,11 +207,11 @@ wrapped `-p` run fails with an unknown-option error; set
 ## Nix integration
 
 Consumers can pin an immutable release tag, for example
-`github:wlritchi/ccpatch/v2.1.337-ccpatch.3`, once that release is published. The
+`github:wlritchi/ccpatch/v2.1.337-ccpatch.4`, once that release is published. The
 lockfile records the exact commit. A release tag versions the patcher, proxy,
 launcher, and upstream binary together. Never move an existing release tag;
 increment the `ccpatch` revision for another release of the same Claude version.
-The Python package uses the corresponding PEP 440 version `2.1.337.post3`.
+The Python package uses the corresponding PEP 440 version `2.1.337.post4`.
 
 Use `packages.${system}.default` directly, or use `lib.mkPackages pkgs` or
 `overlays.default` to build with the consumer's package set. Consumers of the

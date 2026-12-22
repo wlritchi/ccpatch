@@ -38,7 +38,7 @@ binary.
 | `streaming-thinking`                | P1   | Partial                                                  | Mod: `turn.step` stream and a band above the prompt                               |
 | `thinking-summaries-noninteractive` | P1   | Full                                                     | `showThinkingSummaries`; the wrapper adds `--thinking-display summarized` to `-p` |
 | `model-session-only`                | P1   | Full behaviour, stock UI text                            | Mod: `config.set` hook restores the saved model                                   |
-| `retraction-archive`                | P1   | Partial, not yet tested on a real retraction             | Mod: `session.append` capture and turn-end diff                                   |
+| `retraction-archive`                | P1   | Partial; built and tested on a real retraction           | Mod: `session.append` capture and turn-end diff                                   |
 | `multi-provider-sdk`                | P2   | Partial (most of it)                                     | Proxy as the gateway for all traffic; `modelPicker` and `modelSettings`           |
 | numbered Anthropic accounts         | P2   | Full for inference                                       | Gateway swaps the token by model prefix                                           |
 | `auto-mode-local-fallback`          | P2   | Full in gateway mode                                     | Stock falls back to its own classifier behind a gateway                           |
@@ -524,6 +524,31 @@ Other mechanisms are weaker:
 - A proxy archive gets all model output, but it has no transcript uuids and no
   tool results. It also needs the gateway.
 
+**Result, 2026-12-22: built as a mod in `plugin/`, tested on a real
+retraction.** A mock reply with `stop_reason: "tool_use"` and no `tool_use`
+block makes stock 2.1.337, 2.1.346 and 2.1.354 retry the request. Stock then
+removes the attempt's assistant rows from the main transcript, and appends a
+meta user row with `retractedMessageUuids`. This needs no account and no flag.
+Other findings from these runs:
+
+- Interactive sessions remove the rows from the file only after the
+  `turn.complete` hooks return. The mod checks at the turn end and again one
+  second later, and it watches a row until two checks found it.
+- A subagent's transcript keeps its retracted rows. Only the main transcript
+  loses them.
+- `/compact` removes no rows from the file.
+- The retry's meta row comes in by the `note` door, with the origin `engine`.
+- A named system row with an empty `content` is not drawn. A row with text
+  shows its first line, dim, and all of its text in the transcript view.
+- A `-p` run stores a plugin's system row only when a later row follows it.
+  The mod also writes one file per retracted row, which has no such loss.
+- A plugin can hook an event without a matcher only once. The mods share one
+  `turn.complete` hook.
+- `displayOnly` tombstones change only the screen. They remove nothing from the
+  file, so the mod has nothing to keep for them.
+
+README.md lists what the mod keeps and the differences from the patch set.
+
 ### Providers
 
 **`multi-provider-sdk`: partial (most of it), with the proxy as the gateway.**
@@ -692,7 +717,8 @@ Item 8 is not planned.
 - Does server-side auto mode review work through a pass-through proxy?
 - Does a root-owned `modelPricing` work?
 - Do the retraction mod and a live retraction (an armed refusal fallback or a
-  malformed tool use) work together?
+  malformed tool use) work together? Yes, for a malformed tool use, which needs
+  no real credentials: see [Retraction archive](#retraction-archive).
 - Do the thinking mods work in fullscreen mode, after a resume, and in subagent
   rows?
 

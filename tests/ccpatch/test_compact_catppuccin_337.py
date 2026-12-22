@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -100,14 +101,40 @@ def test_native_compact_and_syntax_337() -> None:
     source = Path(path).read_text()
     assert 'VERSION:"2.1.337"' in source
     patched = COMPACT_SESSION.apply(CATPPUCCIN_SYNTAX.apply(source))
-    assert '["subst",u(202,211,245)]]),Re=new Map([...q,' in patched
-    assert "Pr=globalThis.__ccCompactTool=Dn({name:\"compact_session\"" in patched
+    # Follow the native bindings through the edits, including the collector
+    # spread by the all-tools list. The minifier renames them across builds.
+    ((rgb, ansi_map),) = re.findall(
+        r'\["regexp",([\w$]+)\(230,219,116\)\],\["subst",[\w$]+\]'
+        r'(\]\),[\w$]+=new Map\(\[\.\.\.[\w$]+,)',
+        source,
+    )
+    assert f'["subst",{rgb}(202,211,245)]{ansi_map}' in patched
+    ((todo, builder),) = re.findall(
+        r'The todo list after the update"\)\}\)\),([\w$]+)=([\w$]+)\(\{registryToolId:',
+        source,
+    )
     assert (
-        "return[...(globalThis.__ccCompactTool?[globalThis.__ccCompactTool]:[]),j$o,"
+        f'{todo}=globalThis.__ccCompactTool={builder}({{name:"compact_session"'
         in patched
     )
-    assert "]}function Bjs(){return[...JT()," in patched
+
+    ((prefix, collector, tools),) = re.findall(
+        r"(function ([\w$]+)\(\)\{[\w$]+\.loadWriters=[^;]+;let [^;]+;return\[)"
+        r"([\w$]+,.{1,3000}?\]\}function [\w$]+\(\)\{return\[\.\.\.\2\(\),)",
+        source,
+    )
     assert (
-        "if(!Cg())return!1;if(globalThis.__ccPendingCompact)return "
-        "globalThis.__ccPendingCompact=!1,!0;if(kU()&&" in patched
+        prefix
+        + "...(globalThis.__ccCompactTool?[globalThis.__ccCompactTool]:[]),"
+        + tools
+        in patched
+    ), collector
+    ((safety, threshold),) = re.findall(
+        r"(if\(![\w$]+\(\)\)return!1;)"
+        r"(if\([\w$]+\(\)&&![\w$]+\([\w$]+,[\w$]+\)&&![\w$]+\)return!1)",
+        source,
+    )
+    assert (
+        safety + "if(globalThis.__ccPendingCompact)return "
+        "globalThis.__ccPendingCompact=!1,!0;" + threshold in patched
     )

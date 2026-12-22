@@ -695,6 +695,14 @@ Historical source tests use local, untracked `build/sweep-resume/` captures or
 the documented `CCPATCH_*` environment variables in each test. Upstream Claude
 binaries and extracted upstream source are not included.
 
+For 2.1.337, set `CCPATCH_337_SOURCE` to a file containing the output of
+`ccpatch.cli._entry_source` on the pristine `package/claude` bytes. Run
+`uv run pytest tests/ccpatch/*_337.py -k native` once per Linux package pinned
+in `upstream.json`. Both inputs work on either host. The minifier assigns
+different names across builds. When checking a rewritten call, take the
+expected bindings from the same pristine input so a change of names passes
+and a change of arguments fails.
+
 ## Upstream software
 
 Claude Code itself is proprietary and its fetched/patched package is marked

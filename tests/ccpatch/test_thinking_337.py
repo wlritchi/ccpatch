@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -119,18 +120,38 @@ def test_native_thinking_337() -> None:
         pytest.skip("set CCPATCH_337_SOURCE to pristine 2.1.337 source")
     source = Path(path).read_text()
     assert 'VERSION:"2.1.337"' in source
+    patched = source
     for patch_set in (
         thinking_expanded((2, 1, 337)),
         THINKING_SUMMARIES_NONINTERACTIVE_198,
         STREAMING_THINKING,
     ):
-        source = patch_set.apply(source)
-    assert "P=f===null?void 0:void 0,y=f===null?ot(m,s):Ie;" in source
-    assert "{if(nfr()||!h||o||s||g&&!R)return e;" in source
-    assert (
-        "Yt=s(Ivn.Provider,{value:Pt,children:"
-        "[Ir,wo,rs,Xt,Ge,s(_ccThinkingPreview,{stream:Pt})]})"
-    ) in source
-    assert "_ccThinkingPreview,{stream" not in source.replace(
-        "s(_ccThinkingPreview,{stream:Pt})", ""
+        patched = patch_set.apply(patched)
+
+    # Only the summary extractor should disappear. Keep the adjacent memory call.
+    ((summary, memory),) = re.findall(
+        r":null,([\w$]+=[\w$]+===null\?)[\w$]+\([\w$]+\)"
+        r"(:void 0,[\w$]+=[\w$]+===null\?[\w$]+\([\w$]+,[\w$]+\):[\w$]+;"
+        r"if\([\w$]+\)\{[\w$]+\.latestThinkingSummary=void 0;)",
+        source,
     )
+    assert summary + "void 0" + memory in patched
+    (setting,) = re.findall(
+        r"function ([\w$]+\(\))\{return [\w$]+\(\)\.showThinkingSummaries\?\?!1\}",
+        source,
+    )
+    (guard,) = re.findall(
+        r"isChatOriginCoworkSession:[\w$]+\}\)\{if\("
+        r"(![\w$]+\|\|[\w$]+\|\|[\w$]+\|\|[\w$]+&&![\w$]+\)return [\w$]+;)",
+        source,
+    )
+    assert "{if(" + setting + "||" + guard in patched
+
+    ((provider, jsx, stream),) = re.findall(
+        r"\)([\w$]+=([\w$]+)\([\w$]+\.Provider,\{value:([\w$]+),children:"
+        r"\[[\w$]+(?:,[\w$]+){4})\]\}\)",
+        source,
+    )
+    preview = f"{jsx}(_ccThinkingPreview,{{stream:{stream}}})"
+    assert provider + "," + preview + "]})" in patched
+    assert patched.count("_ccThinkingPreview,{stream") == 1

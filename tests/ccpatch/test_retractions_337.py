@@ -229,25 +229,54 @@ def native() -> tuple[str, str]:
 
 def test_native_retraction_337(native: tuple[str, str]) -> None:
     source, patched = native
+    # All entry points must still use the original session-aware remover.
+    ((remove, session, continuation),) = re.findall(
+        r'async function ([\w$]+)\(e,o,s\)\{let g=[\w$]+\(\)&&o!==void 0\?o:void 0,'
+        r'h=s\?\?([\w$]+\(\)),[^;]+\.removeMessageByUuid\(e,h,g\)\);await [\w$]+\}'
+        r'async function ([\w$]+)\(e,o\)',
+        source,
+    )
     assert (
-        'async function LYo(e,o,s,_ccMessage,_ccRows,_ccRemove=!0){'
-        'try{globalThis.__ccpatchRuntime.retractions.capture(s??j(),_ccMessage,_ccRows)}'
+        f'async function {remove}(e,o,s,_ccMessage,_ccRows,_ccRemove=!0){{'
+        f'try{{globalThis.__ccpatchRuntime.retractions.capture(s??{session},_ccMessage,_ccRows)}}'
     ) in patched
-    assert 'async function GTa(e,n,m,h){return LYo(e,n,void 0,m,h)}' in patched
-    assert 'LYo(h.uuid,z,void 0,h,U.getSnapshot());U.apply(' in patched
     assert (
-        'function Ko(W){let _ccSession=j();LYo(W,g,_ccSession,'
+        f'async function {continuation}(e,n,m,h){{return {remove}(e,n,void 0,m,h)}}'
+        in patched
+    )
+
+    (transcript,) = re.findall(
+        r'onTombstone:\(h\)=>\{let\{transcript:([\w$]+),storageV5:z\}=this\._requireHost\(\);',
+        source,
+    )
+    assert (
+        f'{remove}(h.uuid,z,void 0,h,{transcript}.getSnapshot());{transcript}.apply('
+        in patched
+    )
+    ((evict, schedule),) = re.findall(
+        r'function ([\w$]+)\(W\)\{let Y=o\.findLastIndex\(.{1,300}?'
+        r'"tengu_tombstone_persisted_removal",[^;]+;let le=[\w$]+\(\);'
+        r'([\w$]+)\(async\(\)=>\{',
+        source,
+    )
+    assert (
+        f'function {evict}(W){{let _ccSession={session};{remove}(W,g,_ccSession,'
         'o.findLast((_ccRow)=>_ccRow?.uuid===W)??e.findLast((_ccRow)=>_ccRow?.uuid===W),o,!1);'
-        'if(s)Rft(async()=>{LYo(W,g,_ccSession).catch(i)});'
+        f'if(s){schedule}(async()=>{{{remove}(W,g,_ccSession).catch(i)}});'
     ) in patched
     assert 'let h=this.enqueueRemove(g,e,s,o);' in patched
     assert (
         'this.performRemoveByUuid(e,_e.removeUuid,_e.storageV5,Z,_e.ccpatchSessionId)'
-        in (patched)
+        in patched
+    )
+    ((key, diskless),) = re.findall(
+        r'async performRemoveByUuid\(e,o,s,g=!1\)\{let h=s!==void 0\?([\w$]+\(e\)):void 0;'
+        r'if\([^;]+\)return this\.removeByUuidV5\(s,h,o\);if\(([\w$]+\(\))\)return;',
+        source,
     )
     assert (
         'async performRemoveByUuid(e,o,s,g=!1,_ccSession=this.store.getSessionId()){'
-        'let h=s!==void 0?dx(e):void 0;if(s===void 0&&!K())try{'
+        f'let h=s!==void 0?{key}:void 0;if(s===void 0&&!{diskless})try{{'
     ) in patched
     # The compactor keeps types without a policy, so archive records survive it.
     assert re.search(

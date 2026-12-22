@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -350,19 +351,51 @@ def test_native_multi_provider_337() -> None:
     source = Path(path).read_text()
     assert 'VERSION:"2.1.337"' in source
     patched = MULTI_PROVIDER_SDK.apply(source)
+    # Compare each route with the client, request and options at the original
+    # SDK call. Matching arbitrary identifiers in the output would miss swaps.
+    ((count_client, count_args),) = re.findall(
+        r"=>([\w$]+)\.beta\.messages\.countTokens\("
+        r"([\w$]+,\{signal:[\w$]+,timeout:Math\.min\(\1\.timeout,[\w$]+\)\})\)",
+        source,
+    )
+    ((stream_client, stream_args),) = re.findall(
+        r"=>([\w$]+)\.beta\.messages\.create\(([\w$]+,\{signal:[\w$]+,)\.\.\.",
+        source,
+    )
+    (fallback,) = re.findall(
+        r"try\{let ([\w$]+)=[\w$]+\.beta\.messages\.create\(\{\.\.\.[\w$]+,stream:!1\}",
+        source,
+    )
+    (safeguard,) = re.findall(
+        r"(if\([\w$]+\)return [\w$]+\([\w$]+,[\w$]+,[\w$]+\);return [\w$]+\.open\([\w$]+,)"
+        r"[\w$]+\.beta\.messages\.create\(",
+        source,
+    )
+    (picker_guard,) = re.findall(r"\.disabled===!0(&&![\w$]+\(\);)if\(", source)
+    ((allowed, custom),) = re.findall(
+        r'"unknown_family":!([\w$]+)\(f\)&&!([\w$]+)\(f\)\?"not_allowed":', source
+    )
+    # The Git prompt reads both a flag and the attribution. Only the latter
+    # should fall back to the native getter when there is no snapshot.
+    (git_flag,) = re.findall(r'let [\w$]+=await [\w$]+\(\),[\w$]+=[\w$]+\?"":', source)
+    (attribution,) = re.findall(
+        r'let [\w$]+=await ([\w$]+\(\)),[\w$]+=[\w$]+===null\?`- End git commit messages',
+        source,
+    )
     for expected in (
         "async()=>{let _ccEffectiveModel=s;try{",
-        "_ccMultiProviderRoute(U,Z,{signal:_e,timeout:Math.min(U.timeout,le)},!0)",
-        "_ccMultiProviderRoute(Py,rE,{signal:sg,",
-        "let Wt=_ccClient.beta.messages.create(_ccOutbound,_ccOutboundOptions)",
-        "if(Pt)return STo(ed,jd,Pu);return Qi.open(En,(([_ccClient,",
+        f"_ccMultiProviderRoute({count_client},{count_args},!0)",
+        f"_ccMultiProviderRoute({stream_client},{stream_args}",
+        f"let {fallback}=_ccClient.beta.messages.create(_ccOutbound,_ccOutboundOptions)",
+        safeguard + "(([_ccClient,",
         "_ccMultiProviderToolAllowed(Yo,no)",
-        "&&!Cs();o.push(...globalThis.__ccpatchRuntime.sdk._ccMultiProviderPickerCatalog());",
+        picker_guard
+        + "o.push(...globalThis.__ccpatchRuntime.sdk._ccMultiProviderPickerCatalog());",
         "s=_ccProviderModel.maxOutputTokens,o=Math.min(o,s),g=!1;let D=yZ()",
         "_ccMultiProviderAnthropicAccount(c)){let _ccRestored=c;"
-        "return U3(_ccRestored)||cr(_ccRestored)?",
-        "let s=await Jnn(),",
-        "_ccAttributionScope.getStore().snapshot:hHo())",
+        f"return {allowed}(_ccRestored)||{custom}(_ccRestored)?",
+        git_flag,
+        f"_ccAttributionScope.getStore().snapshot:{attribution})",
     ):
         assert expected in patched, expected
     node = shutil.which("node")

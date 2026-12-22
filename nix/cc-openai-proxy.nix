@@ -18,7 +18,7 @@ buildNpmPackage {
       ../proxy/package-lock.json
     ];
   };
-  npmDepsHash = "sha256-No6q1zw47TcaWvnIjtuAZN7u1vab3Zvncu+Sh2F//GQ=";
+  npmDepsHash = "sha256-pIyej7iJ4rUnoHJybSdk1W0dB+lcZGrzEcSMVhYMcf8=";
   nodejs = nodejs_24;
 
   dontNpmBuild = true;

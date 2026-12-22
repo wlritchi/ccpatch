@@ -29,7 +29,7 @@ const NOW_MS = 1_790_064_000_000; // 2026-09-22T06:40:00Z
 const NOW_S = NOW_MS / 1000;
 const WEEK = 604_800;
 const FIVE_HOURS = 18_000;
-const MODEL = { id: "gpt-6.1-sol", provider: "openai-codex" };
+const MODEL = { id: "gpt-6.2-sol", provider: "openai-codex" };
 
 // Observed on 2026-09-22 from an exhausted prolite account.
 const usagePayload = {
@@ -474,6 +474,9 @@ test("messages fail over to another account before the response head is written"
   assert.match(res.body, /event: message_stop/);
   assert.equal(streamCalls.length, 2);
   assert.equal(streamCalls[0].options.sessionId, "session-9");
+  assert.equal(streamCalls[0].model.contextWindow, 872000);
+  assert.equal(streamCalls[0].model.id, MODEL.id);
+  assert.equal(MODEL.contextWindow, undefined);
   assert.equal(typeof streamCalls[0].options.fetch, "function");
   assert.equal(typeof streamCalls[0].options.onResponse, "function");
   assert.equal(pool.accounts[0].limitedUntil, (NOW_S + 4000) * 1000);

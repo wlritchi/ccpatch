@@ -16,6 +16,7 @@ import {
   probeOpenAiAuth,
   route,
   serverErrorDiagnostic,
+  withCodexContextWindow,
 } from "../bin/cc-openai-proxy.js";
 
 function req(headers = {}) {
@@ -120,7 +121,7 @@ test("assertInboundAuth enforces the loaded bearer via either header", () => {
 });
 
 test("probeOpenAiAuth resolves a real descriptor and shares an in-flight probe", async () => {
-  const model = { id: "gpt-6.1-sol", provider: "openai-codex" };
+  const model = { id: "gpt-6.2-sol", provider: "openai-codex" };
   let calls = 0;
   let resolveAuth;
   const auth = new Promise((resolve) => {
@@ -129,7 +130,7 @@ test("probeOpenAiAuth resolves a real descriptor and shares an in-flight probe",
   const load = async () => ({
     getModel(provider, id) {
       assert.equal(provider, "openai-codex");
-      assert.equal(id, "gpt-6.1-sol");
+      assert.equal(id, "gpt-6.2-sol");
       return model;
     },
     async getAuth(argument) {
@@ -231,7 +232,11 @@ test("probeOpenAiAuth accepts the installed pi-ai Models API shape", async () =>
     ],
   });
   for (const [id, contextWindow, cost] of [
+    ["gpt-6.3-astra", 272000, { input: 8, output: 40, cacheRead: 0.4, cacheWrite: 10 }],
+    ["gpt-6.2-astra", 272000, { input: 8, output: 40, cacheRead: 0.4, cacheWrite: 10 }],
+    ["gpt-6.2-sol", 500000, { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 }],
     ["gpt-6.1-sol", 500000, { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 }],
+    ["gpt-6.1-terra", 500000, { input: 1, output: 5, cacheRead: 0.05, cacheWrite: 1.25 }],
     ["gpt-6-sol", 272000, { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 }],
     ["gpt-6-luna", 272000, { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 }],
   ]) {
@@ -240,6 +245,28 @@ test("probeOpenAiAuth accepts the installed pi-ai Models API shape", async () =>
     const { tiers, ...base } = model?.cost ?? {};
     assert.deepEqual(base, cost, id);
   }
+});
+
+test("Codex models get the backend's maximum context window for the output clamp", async () => {
+  const { createModels } = await import("@earendil-works/pi-ai");
+  const { openaiCodexProvider } = await import("@earendil-works/pi-ai/providers/openai-codex");
+  const { clampMaxTokensToContext } = await import("@earendil-works/pi-ai/api/simple-options");
+  const models = createModels();
+  models.setProvider(openaiCodexProvider());
+  const astra = models.getModel("openai-codex", "gpt-6.3-astra");
+  assert.equal(astra.contextWindow, 272000);
+  const wide = withCodexContextWindow(astra);
+  assert.equal(wide.contextWindow, 872000);
+  assert.equal(astra.contextWindow, 272000);
+  assert.deepEqual({ ...wide, contextWindow: astra.contextWindow }, astra);
+
+  // About 457k estimated input tokens: above pi-ai's window, below the backend's.
+  const context = { messages: [{ role: "user", content: "word ".repeat(320000), timestamp: 0 }] };
+  assert.equal(clampMaxTokensToContext(astra, context, 128000), 1);
+  assert.equal(clampMaxTokensToContext(wide, context, 128000), 128000);
+
+  const other = { id: "x", provider: "other", contextWindow: 1000 };
+  assert.equal(withCodexContextWindow(other), other);
 });
 
 test("capability route sanitizes operational probe failures", async (t) => {

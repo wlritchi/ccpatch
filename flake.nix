@@ -80,6 +80,7 @@
                   ]))
                   pkgs.nodejs_24
                   pkgs.jq
+                  pkgs.shfmt
                   pkgs.gawk
                 ];
               }
@@ -109,6 +110,7 @@
               pkgs.uv
               pkgs.nodejs_24
               pkgs.nixfmt
+              pkgs.shfmt
               pkgs.oxfmt
             ];
           };

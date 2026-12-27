@@ -70,7 +70,7 @@ does not convert saved jobs or guarantee backward-compatible transcripts.
 
 The stock wrapper loads the ccpatch plugin in `plugin/` (the `ccpatch-plugin`
 package). The plugin is a set of mods: hooks modules that run inside Claude
-Code. They give the stock executable five behaviours of the patched build, with
+Code. They give the stock executable several behaviours of the patched build, with
 a different user interface in places. The wrapper adds the plugin to
 `CLAUDE_CODE_PLUGIN_DIRS` and keeps the directories that are already in that
 variable. Set `CCPATCH_MODS=0` to start without the mods.
@@ -80,10 +80,12 @@ the wrapper, because the daemon keeps the environment of the session that
 started it.
 
 The patched build does not load the plugin, because its patch sets already
-give these behaviours. The mods also work on stock Claude Code 2.1.337, the
-release that the patched build pins; they were tested there and on 2.1.346 and
-2.1.347. Without the Nix wrapper, load them with
-`claude --plugin-dir <checkout>/plugin`.
+give these behaviours. Earlier mods were also tested on stock 2.1.337,
+2.1.346 and 2.1.347. The nested shell check was tested on 2.1.358.
+Without the Nix wrapper, build the plugin with
+`nix build .#ccpatch-plugin -o result-plugin` and load it with
+`claude --plugin-dir "$PWD/result-plugin"`. The [nested shell check](#nested-shell-text-in-worktree-sessions)
+needs the parser path set by that build.
 
 #### Session-only `/model`
 
@@ -368,21 +370,47 @@ start.
 
 ## Nested shell text in worktree sessions
 
-On Claude Code 2.1.301 and later, a background session that works in a worktree
-refuses a Bash command that hands shell text to a nested shell, such as
-`bash -c`, `sh -c`, or `ssh` to what may be this machine, if that text contains
-`git`. Upstream refuses any occurrence of the letters, so `github`, `digital`,
-and a forge at `git.example.com` also cause a refusal.
+In a background worktree, use plain Git commands from that worktree.
+Nested shell text such as `bash -c 'echo https://git.example.com/'` or
+`sh -c 'echo digital github'` passes the ccpatch check. A bare `git`, a path
+to git, `git-*`, `GIT_*`, `.git`, `git.exe`, `git.sh`, and `git.example.com`
+outside a URL cause a refusal. The URL exception covers only the first host
+label with at least two more labels. A path like `/repos/o/r/git/refs` or
+a `.git` suffix still causes a refusal.
 
-The patch refuses the text only where `git` is used as a name. It permits `git`
-inside a longer word, or as the first label of a URL host with at least two
-more labels, such as `https://git.example.com/`. A bare `git`, a path to git,
-`git-*` commands, `GIT_*` variables, `.git`, `git.exe`, and a hostname outside a
-URL, such as `ssh git.example.com`, are still refused, as is a `git` path
-segment in a URL, such as `/repos/o/r/git/refs`. The upstream analysis of the
-nested text still runs. On 2.1.337 upstream checks the nested text with one
-regular expression instead; the patch replaces that expression with the same
-rule.
+The patched build replaces a substring check in 2.1.301 and a looser
+command-word check in 2.1.337. Stock 2.1.358 already accepts the allowed
+examples. In a disposable worktree it also ran nested `git -C` against the
+shared checkout, though it refused the same command directly.
+
+The stock wrapper adds a `tool.run` mod for Bash. It checks linked Git
+worktrees in background sessions and subagent calls. It checks the session
+root (the current directory for a subagent) with `vcs.detect`. For commands
+that may hand Git text to a shell it sends the command on stdin to the
+packaged `shfmt` parser. It checks arguments from a command flag like `-c`
+onward, including positional arguments. As in 2.1.337, it checks the whole
+source for a computed argument or a pipe or heredoc feeding a shell.
+A failed or truncated parse refuses the call. The mod can only refuse or
+forward the original call unchanged. All native checks still apply.
+
+This is a text rule. It cannot predict names constructed at runtime. It
+depends on the mod loading in the worker and on Claude reporting the
+linked worktree. A raw plugin checkout lacks the pinned parser and refuses
+candidate calls. To roll back, restore the previous stock package and
+start a fresh daemon after existing jobs finish. That restores the older
+stock rules, including the gap above. The default patched 2.1.337 package
+retains its own check.
+
+After an update, run the comparison on each host. It uses private daemons,
+a loopback mock and a disposable repository. The URL fixtures are data to
+`printf`, never network requests. If the upstream baseline changes, review
+the native policy and the hook before changing the expected refusals.
+
+```sh
+nix build .#claude-code-stock -o result-stock
+CCPATCH_STOCK_CLAUDE="$PWD/result-stock/bin/claude" \
+  nix develop -c uv run pytest tests/ccpatch/test_worktree_nested_git_text*.py
+```
 
 ## Additional Anthropic accounts
 
@@ -710,8 +738,9 @@ With a loopback endpoint on Linux arm64, auto mode honored mock allow and
 deny verdicts for the same file write. It denied the reviewed action when
 the response omitted the verdict. No local classifier request followed.
 This does not establish behavior with a live Anthropic account. Stock does
-not install the local fallback patch, native syntax palette or nested Git
-text patch. See the [migration inventory](docs/specs/aot-native-logic.md#aot-migration-inventory)
+not install the local fallback patch or native syntax palette. See the
+[nested shell check](#nested-shell-text-in-worktree-sessions),
+[migration inventory](docs/specs/aot-native-logic.md#aot-migration-inventory)
 and the [low-memory option](#background-low-memory-threshold).
 
 To run the plugin tests and manifest validation directly:

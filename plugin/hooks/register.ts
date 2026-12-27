@@ -4,10 +4,12 @@ import { compactAfterTurn, registerCompactSession } from "./compact-session";
 import { registerModelSessionOnly } from "./model-session-only";
 import { archiveAfterTurn, registerRetractionArchive } from "./retraction-archive";
 import { registerThinking } from "./thinking";
+import { registerWorktreeNestedGit } from "./worktree-nested-git";
 
 export const register: Register = (on) => {
   registerModelSessionOnly(on);
   registerThinking(on);
+  registerWorktreeNestedGit(on);
   registerCompactSession(on);
   registerRetractionArchive(on);
 

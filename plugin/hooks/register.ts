@@ -1,13 +1,13 @@
 import type { Register } from "claude-code";
 
 import { compactAfterTurn, registerCompactSession } from "./compact-session";
+import { registerLiveThinking } from "./live-thinking";
 import { registerModelSessionOnly } from "./model-session-only";
 import { archiveAfterTurn, registerRetractionArchive } from "./retraction-archive";
-import { registerThinking } from "./thinking";
 
 export const register: Register = (on) => {
   registerModelSessionOnly(on);
-  registerThinking(on);
+  registerLiveThinking(on);
   registerCompactSession(on);
   registerRetractionArchive(on);
 

@@ -116,7 +116,7 @@ transcript. Print mode keeps its ordinary text output.
 
 The stock package applies `thinking-expanded` at build time. Loading the
 plugin alone leaves completed blocks under upstream control. `CCPATCH_MODS=0`
-disables the live band and other mods. The native patch remains active.
+disables the live preview and other mods. The native patch remains active.
 To restore upstream grouping and thinking display, build
 `claude-code-stock.override { completedThinking = false; }` or restore the
 previous generation. Start a fresh session. On macOS, the modified
@@ -127,9 +127,29 @@ thinking renderer. If either changes, compare the instructions against
 the [2.1.337 behavior](docs/specs/aot-native-logic.md#completed-thinking)
 and rerun the terminal checks before updating the matcher.
 
-While the model thinks, the `streaming-thinking` mod shows the last 12 rows
-as raw text in a band above the prompt. The band clears when the block
-ends. It covers only the main conversation.
+In the terminal, the active conversation's thinking streams as Markdown
+just before its spinner. Scroll back to read earlier lines. Switch to an
+agent to see its own stream. The detailed transcript (ctrl+o) shows committed
+blocks. Return to the prompt to see the live preview again.
+
+The preview uses only thinking text the API streams. It changes no request
+or transcript and clears on completion or interruption. As in 2.1.337, it
+keeps up to one million UTF-16 code units per block. Stock limits each render
+tree to 100,000 characters, so blocks over 96,000 use inline **Earlier** and
+**Later** buttons. Each page renders its own Markdown.
+
+After an upstream update, check spinner placement, agent IDs, streaming
+and page navigation with tmux installed. The test holds local responses
+open until the expected text appears.
+
+```sh
+nix build .#claude-code-stock -o result-stock
+CCPATCH_STOCK_CLAUDE="$PWD/result-stock/bin/claude" \
+  uv run pytest tests/ccpatch/test_stock_live_thinking.py
+```
+
+To roll back the live display, rebuild the previous stock revision and
+start a fresh session. `CCPATCH_MODS=0` disables all ccpatch mods.
 
 #### `compact_session` tool
 
@@ -706,7 +726,7 @@ nix build .#claude-code-stock -o result-stock
 CCPATCH_STOCK_CLAUDE="$PWD/result-stock/bin/claude" \
   uv run pytest tests/ccpatch/test_thinking_display.py \
     tests/ccpatch/test_mods_plugin.py tests/ccpatch/test_stock_background.py \
-    tests/ccpatch/test_completed_thinking.py
+    tests/ccpatch/test_completed_thinking.py tests/ccpatch/test_stock_live_thinking.py
 ```
 
 For stock 2.1.358, the three target archives passed SHA-512, architecture

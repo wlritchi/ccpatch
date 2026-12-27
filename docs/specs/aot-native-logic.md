@@ -1,0 +1,205 @@
+# How much of ccpatch can move to an AOT release?
+
+Research result, 2026-12-22. Keep the patched build on 2.1.337. The stock
+build can carry more of the suite than the [first native
+spike](aot-native-patching.md) showed, but there is no demonstrated way to
+carry the whole suite forward.
+
+Two experiments change the estimate.
+
+- **Syntax colours.** An edit of 80 instructions gives the dark syntax map all
+  24 Catppuccin entries on Linux arm64. It reuses allocations and calls.
+- **Provider routing.** A stock mod can send selected model requests to a
+  second server, leaving ordinary requests on their original route. It sees
+  the assembled request and preserves streaming, including a tool round trip.
+  A routing failure can send the prompt to the wrong server.
+
+Neither experiment changes a shipped package. The provider result is worth
+testing before committing to a [gateway for all
+traffic](aot-extension-points.md#providers).
+
+## AOT migration inventory
+
+As of 2026-12-25, **13 patch sets with 42 declared Patch objects** remain in
+scope. Subspace delivers messages through its own mod, which makes it easier
+to see what the agent received. That covers the use case for
+[`channels-enabled` and `dev-channel-inheritance`](aot-extension-points.md#channels).
+Their six patches stay in the 2.1.337 build.
+
+The full 2.1.337 build still selects 15 sets with 48 declared Patch objects.
+This count includes one verification and excludes custom transforms. In
+particular, the archive has zero declared patches and its own apply method.
+The SDK set does extra work after its 18 substitutions.
+
+The earlier spike used 2.1.301. That version now selects 89 objects. The 46
+in `background-provider-environment` stop at 2.1.337, which introduces five
+in [background-held-credentials](background-held-credentials.md). Count after
+the same version check as `ccpatch.cli._patch_source`. Calling
+`default_patch_sets` alone still lists the retired set.
+
+```sh
+uv run python - <<'PY'
+import json
+from pathlib import Path
+from ccpatch.patches import default_patch_sets, parse_version
+
+version = parse_version(json.loads(Path("upstream.json").read_text())["version"])
+covered_by_subspace = {"channels-enabled", "dev-channel-inheritance"}
+sets = [
+    s for s in default_patch_sets(version)
+    if s.applies_to(version) and s.name not in covered_by_subspace
+]
+for s in sets:
+    print(s.name, len(s.patches))
+print(len(sets), sum(len(s.patches) for s in sets))
+PY
+```
+
+The table combines the [stock tests](aot-extension-points.md), the earlier
+flag experiments and the two experiments below. A candidate still needs a
+working implementation. The counts describe the JavaScript implementation.
+
+| Set                                 | Count | Best evidence and remaining gap                                                                                                                                            |
+| ----------------------------------- | ----: | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `thinking-expanded`                 |     3 | Shipped mod expands tool groups too.                                                                                                                                       |
+| `agents-view-handoff`               |     1 | Upstream already forwards the configuration. Verification only.                                                                                                            |
+| `multi-provider-sdk`                |    18 | Selective routing worked with a mock. Model catalog, pricing, limits, attribution, token counts, side requests and provider-specific conversions remain separate concerns. |
+| `catppuccin-syntax-scopes`          |     1 | Native experiment below. Two Linux arm64 builds only.                                                                                                                      |
+| `thinking-summaries-noninteractive` |     2 | Shipped wrapper requests summaries in print mode. It ignores the setting and can change stream-json behaviour. Explicit display choices win.                               |
+| `compact-session-tool`              |     3 | Shipped mod compacts between turns. The host rejected compaction inside a step. No print-mode tool.                                                                        |
+| `streaming-thinking`                |     4 | Shipped mod shows the main conversation's tail above the prompt. Inline rendering and subagents differ.                                                                    |
+| `model-session-only`                |     2 | Shipped mod restores the saved default. Stock wording and a window with the new default on disk remain.                                                                    |
+| `retraction-archive`                |     0 | The [shipped mod](../../README.md#retraction-archive) checks at turn end. It can miss late removals and preserves less metadata.                                           |
+| `auto-mode-local-fallback`          |     1 | Previous spike located the flag read. The host smoke test did not exercise a fallback decision.                                                                            |
+| `background-low-memory-threshold`   |     1 | Frozen cache works per snapshot. A constant native threshold loses the daemon's environment override.                                                                      |
+| `worktree-nested-git-text`          |     1 | The source patch replaces a regex. No equivalent stock hook or demonstrated AOT replacement.                                                                               |
+| `background-held-credentials`       |     5 | The new set changes dispatch, daemon state and worker startup. Routing a request does not establish equivalent refresh, isolation or worker inheritance.                   |
+
+## Where new logic can run
+
+The earlier session's stock 2.1.354 arm64 probe reached `session.start`.
+The event was frozen. The mod context had no ambient Node or Bun globals,
+and the built-in prototypes it checked were read-only. The shared-object
+assumption behind the proposed native-to-mod callback was unsupported.
+Changing a property name at an existing read would still require a suitable
+object, a callback visible to that reader and the right calling convention.
+No such general callback was demonstrated.
+
+There is a working boundary for specific operations. A registered hook
+receives data and can pass a changed copy to the engine where the event
+allows it. The 2.1.354 bundled declarations describe `TurnStepInput` as
+offering model and effort changes. The assembled HTTP body is available
+later. Conversely, calling `$.session.compact({})` at `turn.step` on both
+releases rejected the call because a turn was running. This explains why the
+plugin schedules compaction after the turn.
+
+The palette below also shows why counting calls in the replacement source
+can overestimate the native work. Existing calls can sometimes be reused.
+Adding a new call at an arbitrary point would still need the runtime's
+[frame and exception metadata](aot-native-patching.md#answers).
+
+## Selective routing on stock
+
+Tested the unmodified Linux arm64 executables from 2.1.346 and 2.1.354. Each
+print-mode run used a fresh home and config, a fake key, nonessential traffic
+disabled, and two loopback Messages API mocks on different ports. The first
+was the configured base URL. The second understood the same streaming format.
+There was no real provider, subscription, or ccpatch proxy in this test.
+
+The probe registered `http.fetch` in a temporary plugin. It selected engine
+requests to the first mock's Messages path whose JSON model was
+`openai:fixture`. It passed a copy to `next` with the second mock's origin,
+the model `fixture`, and fresh content-type and API version headers. It
+returned the result of `next` unchanged. Ordinary requests called `next(e)`.
+The client warned about the unknown model but accepted it.
+
+| Test                                                       | Observed on both releases                                                                                                                                                               |
+| ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Default model                                              | First mock received the request with the fake key.                                                                                                                                      |
+| Selected model                                             | Second mock received the system prompt, 12 tool definitions and the changed model, with neither API key nor Authorization header. The hook saw HTTP 200 and `isStreaming`.              |
+| Tool round trip                                            | The second mock streamed a Read request for a temporary text file. It received the fixture contents in the next request and streamed the final answer. The CLI printed it and exited 0. |
+| Exception before forwarding                                | Without a catch handler the engine sent the original request, including `openai:fixture`, to the first mock. The CLI exited 0.                                                          |
+| Same exception with the hook's `.catch` returning a denial | Neither mock received the request. The CLI reported the denial and exited 1.                                                                                                            |
+
+**A hook alone cannot guarantee routing.** A catch handler covered the
+exception in this test. It cannot run if the plugin never loads. The bundled
+2.1.354 `http.fetch` declaration also says that only the organization's own
+mods see engine requests where its guard loads. Before using a provider
+prefix for real prompts, establish what prevents a misdelivery in both
+cases. Test retries, token counting, side requests, proxy authentication,
+the actual provider response stream and background workers separately.
+A local base URL and a fake API key give no evidence about subscription
+traffic or signed requests.
+
+## Replaying the native palette experiment
+
+Use the unmodified `package/claude` from either Linux arm64 npm package.
+The [replay script](../experiments/aot_palette.py) checks the entire input
+and output against the host runs and creates a new file exclusively. It
+does not run the file. Its offsets describe only the two measured fixtures.
+
+```sh
+uv run python docs/experiments/aot_palette.py path/to/package/claude ./claude-palette
+```
+
+For discovery, the scope keys were absent from the placed constants the
+flag spike used. The remaining string cells point to string headers. Resolve
+the header index from the low 24 bits of the cell word for these keys and
+read the length and character address from the Linux header. The load of
+`title.class.inherited` led to a run of all 24 scope keys in the order of
+`_SYNTAX_DARK_MAP`. The key loads moved together between image formats 5
+and 6. In 2.1.354 the stock keyword and comment colours had changed, so
+looking for the first 2.1.337 RGB triple would have missed the map.
+
+On both arm64 builds there are 19 fresh colours and five references to
+the default foreground. Recolouring that foreground would also affect
+unhighlighted text, and the five keys need three distinct colours.
+
+1. Keep all 24 key cells, changing their insertion order. Give four slots
+   to `attribute`, `type`, `title.class` and `title.class.inherited` and
+   three to `variable`, `property` and `subst`. Give the remaining keys
+   individual colours.
+2. At the first insertion in each group, use the register that held the
+   shared foreground to retain the newly allocated colour. The following
+   shared insertions already read that register. No call moves.
+3. Three allocations used the same 255 for blue and alpha. Two paired stores
+   fit four independent components into the same six instructions. All other
+   fresh colours take three changed integer immediates.
+
+Decoding the result of each replay recovered the 24 expected scope names,
+RGB triples and opaque alpha values. Both files changed at 80 four-byte
+instruction positions and kept their length.
+The changed insertion order could matter to a consumer that
+iterates the map. The x64 2.1.354 initializer has the same keys but loads
+colour components relative to the instruction pointer. Only the arm64
+experiment was implemented. Darwin, collection under stress and future
+compiler layouts remain untested.
+
+### What the terminal showed
+
+A temporary `AbovePrompt` hook rendered a TypeScript `Code` element and a
+`Code` element with `format="diff"` in a dark, truecolour pseudo-terminal.
+A local mock returned a fenced Python block in the same run. Compare stock
+and replay using this source.
+
+```ts
+class Foo extends Bar {
+  x = 123;
+} // hello
+function show(msg) {
+  return "xyz" + this.x;
+}
+```
+
+| Token           | Stock 2.1.346 | Stock 2.1.354 | Both replays |
+| --------------- | ------------- | ------------- | ------------ |
+| `return`        | 249,38,114    | 250,70,135    | 198,160,246  |
+| `Foo` and `Bar` | 166,226,46    | 166,226,46    | 238,212,159  |
+| `this`          | default       | default       | 237,135,150  |
+| `x` in `this.x` | default       | default       | 202,211,245  |
+| `// hello`      | 117,113,94    | 153,149,128   | 110,115,141  |
+
+The context comment and added `let` in the diff also changed. Plain diff
+foreground stayed 248,248,242. Markdown's `def` stayed ANSI bright blue.
+The sample exercises a subset of the 24 entries. It does not establish
+the colours of every token in every renderer.

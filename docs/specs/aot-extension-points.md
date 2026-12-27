@@ -1,23 +1,23 @@
 # Patch sets on the stock AOT binary
 
-Status: finding, 2026-12-14. No mechanism is chosen yet.
+Initial findings from 2026-12-14. See the [current AOT migration
+inventory](aot-native-logic.md#aot-migration-inventory) for the 2.1.337 pin.
 
 ## Problem
 
 From Claude Code 2.1.339, upstream ships an ahead-of-time (AOT) compiled
 executable with no JavaScript (see `aot-upstream-builds.md`). ccpatch stays on
 2.1.337, the last release with JavaScript. The pin stays the primary build.
-This spec answers one question for each patch set in `default_patch_sets`: can
-a layer outside the client give the same behaviour on the stock AOT binary? If
-so, the pin matters less when an upgrade becomes necessary.
+This spec asks which behaviours can move to the stock AOT binary through
+mods, configuration, the launcher or the proxy.
 
-The user ranked the features:
+The remaining features have these priorities.
 
-| Priority | Patch sets                                                                                                                                                                                                                          |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| P1       | `channels-enabled`, `dev-channel-inheritance`, `agents-view-handoff`, `background-provider-environment`, `thinking-expanded`, `streaming-thinking`, `thinking-summaries-noninteractive`, `retraction-archive`, `model-session-only` |
-| P2       | `multi-provider-sdk` and the proxy (OpenAI, other providers, numbered Anthropic accounts), `auto-mode-local-fallback`, `compact-session-tool`                                                                                       |
-| P3       | `background-low-memory-threshold`, `catppuccin-syntax-scopes`                                                                                                                                                                       |
+| Priority | Patch sets                                                                                                                                                                           |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| P1       | `agents-view-handoff`, `background-provider-environment`, `thinking-expanded`, `streaming-thinking`, `thinking-summaries-noninteractive`, `retraction-archive`, `model-session-only` |
+| P2       | `multi-provider-sdk` and the proxy (OpenAI, other providers, numbered Anthropic accounts), `auto-mode-local-fallback`, `compact-session-tool`                                        |
+| P3       | `background-low-memory-threshold`, `catppuccin-syntax-scopes`                                                                                                                        |
 
 A reduced or different user interface on the stock binary is acceptable.
 
@@ -28,23 +28,21 @@ extension point: **mods**. A mod is a TypeScript hooks module in a plugin, and
 it runs inside the client. Mods are available on both the pin and the stock
 binary.
 
-| Patch set                           | Pri. | Verdict on stock 2.1.346                                 | Mechanism                                                                         |
-| ----------------------------------- | ---- | -------------------------------------------------------- | --------------------------------------------------------------------------------- |
-| `agents-view-handoff`               | P1   | Full; nothing to do                                      | Upstream forwards the configuration since 2.1.288                                 |
-| `background-provider-environment`   | P1   | Full, after the gateway                                  | Settings `env` and `customHeadersHelper`; credentials in the proxy                |
-| `channels-enabled`                  | P1   | Full where the user controls managed settings            | Managed drop-in with `channelsEnabled: true`                                      |
-| `dev-channel-inheritance`           | P1   | Full with a mod transport; partial with a plugin channel | Mod that delivers messages with `$.prompt.submit`                                 |
-| `thinking-expanded`                 | P1   | Close                                                    | Mod: `ui.render` on `ToolGroup`                                                   |
-| `streaming-thinking`                | P1   | Partial                                                  | Mod: `turn.step` stream and a band above the prompt                               |
-| `thinking-summaries-noninteractive` | P1   | Full                                                     | `showThinkingSummaries`; the wrapper adds `--thinking-display summarized` to `-p` |
-| `model-session-only`                | P1   | Full behaviour, stock UI text                            | Mod: `config.set` hook restores the saved model                                   |
-| `retraction-archive`                | P1   | Partial; built and tested on a real retraction           | Mod: `session.append` capture and turn-end diff                                   |
-| `multi-provider-sdk`                | P2   | Partial (most of it)                                     | Proxy as the gateway for all traffic; `modelPicker` and `modelSettings`           |
-| numbered Anthropic accounts         | P2   | Full for inference                                       | Gateway swaps the token by model prefix                                           |
-| `auto-mode-local-fallback`          | P2   | Full in gateway mode                                     | Stock falls back to its own classifier behind a gateway                           |
-| `compact-session-tool`              | P2   | Near-full                                                | Mod: a registered tool and `$.session.compact()`                                  |
-| `background-low-memory-threshold`   | P3   | Partial                                                  | Frozen flag cache only                                                            |
-| `catppuccin-syntax-scopes`          | P3   | Partial                                                  | `dark-ansi` theme with a Catppuccin terminal palette                              |
+| Patch set                           | Pri. | Verdict on stock 2.1.346                       | Mechanism                                                                         |
+| ----------------------------------- | ---- | ---------------------------------------------- | --------------------------------------------------------------------------------- |
+| `agents-view-handoff`               | P1   | Full; nothing to do                            | Upstream forwards the configuration since 2.1.288                                 |
+| `background-provider-environment`   | P1   | Full, after the gateway                        | Settings `env` and `customHeadersHelper`; credentials in the proxy                |
+| `thinking-expanded`                 | P1   | Close                                          | Mod: `ui.render` on `ToolGroup`                                                   |
+| `streaming-thinking`                | P1   | Partial                                        | Mod: `turn.step` stream and a band above the prompt                               |
+| `thinking-summaries-noninteractive` | P1   | Full                                           | `showThinkingSummaries`; the wrapper adds `--thinking-display summarized` to `-p` |
+| `model-session-only`                | P1   | Full behaviour, stock UI text                  | Mod: `config.set` hook restores the saved model                                   |
+| `retraction-archive`                | P1   | Partial; built and tested on a real retraction | Mod: `session.append` capture and turn-end diff                                   |
+| `multi-provider-sdk`                | P2   | Partial (most of it)                           | Proxy as the gateway for all traffic; `modelPicker` and `modelSettings`           |
+| numbered Anthropic accounts         | P2   | Full for inference                             | Gateway swaps the token by model prefix                                           |
+| `auto-mode-local-fallback`          | P2   | Full in gateway mode                           | Stock falls back to its own classifier behind a gateway                           |
+| `compact-session-tool`              | P2   | Near-full                                      | Mod: a registered tool and `$.session.compact()`                                  |
+| `background-low-memory-threshold`   | P3   | Partial                                        | Frozen flag cache only                                                            |
+| `catppuccin-syntax-scopes`          | P3   | Partial                                        | `dark-ansi` theme with a Catppuccin terminal palette                              |
 
 ## Evidence
 
@@ -293,7 +291,7 @@ in `respawnFlags`:
 
 The `env` of the `--settings` file reached the worker. The channel options are
 not forwarded; see
-[`dev-channel-inheritance`](#dev-channel-inheritance).
+[Channels](#channels).
 
 **`background-provider-environment`: full, after the provider move.** The patch
 carries ccpatch's own variables into background jobs: the proxy URL and token,
@@ -331,6 +329,11 @@ Two other mechanisms were tested:
 
 ### Channels
 
+**Retired from the AOT migration inventory on 2026-12-25.** Subspace's mod
+makes the messages an agent received easier to see. It needs neither channel
+patch, so channel enablement and inheritance no longer block migration.
+The findings below describe the earlier channel tests on stock 2.1.346.
+
 **`channels-enabled`: full where the user controls the managed settings.** The
 patch removes two gates.
 
@@ -367,7 +370,7 @@ are in stock 2.1.346:
 No setting, environment variable, wrapper or mod hook changes the dispatch
 arguments.
 
-There are two options:
+The original study compared two options:
 
 - **Mod transport (full).** The messaging plugin adds a hooks module. In
   `session.start` the module starts its relay. It sends each message with
@@ -551,6 +554,9 @@ README.md lists what the mod keeps and the differences from the patch set.
 
 ### Providers
 
+See the [selective routing experiment](aot-native-logic.md#selective-routing-on-stock)
+for an alternative tested with local mocks on 2.1.346 and 2.1.354.
+
 **`multi-provider-sdk`: partial (most of it), with the proxy as the gateway.**
 In this design the proxy is at `ANTHROPIC_BASE_URL` for all traffic:
 
@@ -661,8 +667,8 @@ tested.
 
 ## Candidate work
 
-Each item is a separate unit of work. Each needs a decision before
-implementation.
+These were the original candidates. Items 4 and 5 are closed for Subspace
+messaging. See [Channels](#channels).
 
 | #   | Work                                                                                                                                                                                  | Covers                                       | Size              | Depends on                                        |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------- | ----------------- | ------------------------------------------------- |
@@ -672,7 +678,7 @@ implementation.
 | 4   | `channelsEnabled` managed drop-in: a NixOS or nix-darwin option, or documentation                                                                                                     | P1                                           | Small             | Root                                              |
 | 5   | Mod transport in the messaging plugin                                                                                                                                                 | P1                                           | Moderate          | Outside ccpatch                                   |
 | 6   | Proxy gateway mode: pass-through, prefix routing, numbered accounts, settings generator, `customHeadersHelper`                                                                        | P2, and P1 `background-provider-environment` | Large             | Open checks below                                 |
-| 7   | Frozen flag cache launcher                                                                                                                                                            | P3 low memory; a fallback for `tengu_harbor` | Small             | Accept that telemetry is off and flags are frozen |
+| 7   | Frozen flag cache launcher                                                                                                                                                            | P3 low memory                                | Small             | Accept that telemetry is off and flags are frozen |
 | 8   | Catppuccin through `dark-ansi`: documentation only                                                                                                                                    | P3                                           | Trivial           | —                                                 |
 
 Items 1 and 2 also run on the 2.1.337 pin. There they could replace patch sets
@@ -691,9 +697,8 @@ each part needs. Each line is a separate unit of work:
 - **Mods, partial:** item 2, after item 1 exists. It must be tested against a
   real retraction.
 - **Hidden CLI flag:** item 3.
-- **Managed settings:** item 4, and the other managed keys (`allowedChannelPlugins`,
-  `modelPricing`). Managed settings are not possible in all environments, so
-  this must be optional and must not be a requirement of other work.
+- **Managed settings:** item 4 and `allowedChannelPlugins` are no longer
+  needed for Subspace. The separate question about `modelPricing` remains.
 - **Gateway:** item 6 as a prototype. A gateway for all traffic is probably not
   viable. Prototype the parts that it unlocks, and record which of them can
   work without it.
@@ -702,9 +707,7 @@ each part needs. Each line is a separate unit of work:
   variables) still works while `DISABLE_TELEMETRY` is set. It does; the
   launcher is built (see
   [OpenTelemetry with the frozen cache](#opentelemetry-with-the-frozen-cache)).
-- **Messaging plugin:** item 5 is research in that plugin's repository. An
-  approved plugin channel is worth a look too, though it does not cover
-  sessions dispatched from the agents view.
+- **Messaging plugin:** Subspace provides item 5 through its own mod.
 
 Item 8 is not planned.
 

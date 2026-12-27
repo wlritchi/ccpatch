@@ -7,6 +7,9 @@ Background: [aot-upstream-builds.md](aot-upstream-builds.md) (option C). From
 Claude Code 2.1.339, upstream ships a Bun ahead-of-time (AOT) image with no
 JavaScript.
 
+See [the follow-up experiments](aot-native-logic.md) for the 2.1.337 inventory,
+selective provider routing and a native syntax palette on Linux arm64.
+
 ## Question
 
 What does one native patch cost per upstream release? Targets, in order:

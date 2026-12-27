@@ -32,7 +32,8 @@ already set is kept.
 ## Stock build
 
 From Claude Code 2.1.339, upstream ships an ahead-of-time compiled executable
-with no JavaScript, so ccpatch cannot patch it. `claude-code-stock` is the
+with no JavaScript. The JavaScript patch sets stop at 2.1.337. For the native
+syntax patch, see [Catppuccin on AOT](#catppuccin-on-aot). `claude-code-stock` is the
 unmodified upstream executable, pinned by the `stock` entry in `upstream.json`,
 with the ccpatch `claude` wrapper. It has none of the patch sets. Its wrapper
 does not configure the compatibility proxy, because the stock executable does
@@ -49,6 +50,20 @@ the default `claude-code-patched` (2.1.337).
 To use it with Home Manager, set `programs.ccpatch.flavor = "stock"` and allow
 the unfree `claude-code-stock` package. With the stock flavor, the proxy service
 is off by default; set `programs.ccpatch.proxy.enable = true` to run it anyway.
+
+### Catppuccin on AOT
+
+`nix build .#claude-code-catppuccin -o result-palette` builds the stock pin
+with all 24 Catppuccin Macchiato dark syntax scopes. Run
+`result-palette/bin/claude` in a truecolor terminal. It uses the stock wrapper
+and mods. The palette is part of the executable, so `CCPATCH_MODS=0` leaves it
+in place. To roll back, start a fresh session with `claude-code-stock`.
+
+For Home Manager, keep `flavor = "stock"`, set `programs.ccpatch.package` to
+the flake's `claude-code-catppuccin` package and allow that package if
+building with your own Nixpkgs. Remove the package override to roll back.
+Darwin requires ad-hoc signing and still needs a Mac test.
+See the [build checks and host tests](docs/specs/aot-catppuccin.md).
 
 ### Switching and rollback
 

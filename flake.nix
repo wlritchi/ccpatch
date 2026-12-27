@@ -22,6 +22,7 @@
             builtins.elem (nixpkgs.lib.getName pkg) [
               "claude-code-patched"
               "claude-code-stock"
+              "claude-code-catppuccin"
             ];
         };
     in
@@ -69,6 +70,7 @@
             cc-openai-proxy
             claude-code-patched
             claude-code-stock
+            claude-code-catppuccin
             ;
           unit-tests =
             pkgs.runCommand "ccpatch-tests"

@@ -11,6 +11,9 @@ let
       inherit ccpatch claude-wrapper frozen-flags;
     };
     ccpatch-plugin = pkgs.callPackage ./ccpatch-plugin.nix { };
+    claude-code-catppuccin = pkgs.callPackage ./claude-code-catppuccin.nix {
+      inherit claude-code-stock;
+    };
     claude-code-stock = pkgs.callPackage ./claude-code-stock.nix {
       inherit claude-wrapper ccpatch-plugin frozen-flags;
     };

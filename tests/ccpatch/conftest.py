@@ -2,7 +2,7 @@
 
 import json
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -12,7 +12,37 @@ def _sse(event: str, data: dict[str, object]) -> bytes:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n".encode()
 
 
-def _stream(model: str) -> bytes:
+type Block = tuple[dict[str, object], list[dict[str, object]]]
+type Reply = Callable[[dict[str, object], int], list[Block]]
+
+
+@pytest.fixture
+def stream_blocks() -> Reply:
+    return lambda _body, _number: [
+        ({"type": "text", "text": ""}, [{"type": "text_delta", "text": "mock reply"}])
+    ]
+
+
+def _stream(model: str, blocks: list[Block]) -> bytes:
+    events = []
+    for index, (block, deltas) in enumerate(blocks):
+        events.append(
+            _sse(
+                "content_block_start",
+                {"type": "content_block_start", "index": index, "content_block": block},
+            )
+        )
+        events.extend(
+            _sse(
+                "content_block_delta",
+                {"type": "content_block_delta", "index": index, "delta": delta},
+            )
+            for delta in deltas
+        )
+        events.append(
+            _sse("content_block_stop", {"type": "content_block_stop", "index": index})
+        )
+    stop = "tool_use" if blocks[-1][0]["type"] == "tool_use" else "end_turn"
     usage = {"input_tokens": 10, "output_tokens": 5}
     return b"".join(
         [
@@ -31,28 +61,12 @@ def _stream(model: str) -> bytes:
                     },
                 },
             ),
-            _sse(
-                "content_block_start",
-                {
-                    "type": "content_block_start",
-                    "index": 0,
-                    "content_block": {"type": "text", "text": ""},
-                },
-            ),
-            _sse(
-                "content_block_delta",
-                {
-                    "type": "content_block_delta",
-                    "index": 0,
-                    "delta": {"type": "text_delta", "text": "mock reply"},
-                },
-            ),
-            _sse("content_block_stop", {"type": "content_block_stop", "index": 0}),
+            *events,
             _sse(
                 "message_delta",
                 {
                     "type": "message_delta",
-                    "delta": {"stop_reason": "end_turn"},
+                    "delta": {"stop_reason": stop},
                     "usage": {"output_tokens": 5},
                 },
             ),
@@ -62,7 +76,9 @@ def _stream(model: str) -> bytes:
 
 
 @pytest.fixture
-def recording_server() -> Iterator[tuple[str, list[dict[str, object]]]]:
+def recording_server(
+    stream_blocks: Reply,
+) -> Iterator[tuple[str, list[dict[str, object]]]]:
     bodies: list[dict[str, object]] = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -90,7 +106,10 @@ def recording_server() -> Iterator[tuple[str, list[dict[str, object]]]]:
             bodies.append(body)
             model = str(body.get("model", "mock"))
             if body.get("stream"):
-                self._send(_stream(model), "text/event-stream")
+                self._send(
+                    _stream(model, stream_blocks(body, len(bodies))),
+                    "text/event-stream",
+                )
                 return
             message = {
                 "id": "msg_test",

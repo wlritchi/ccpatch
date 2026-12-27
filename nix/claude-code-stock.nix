@@ -1,10 +1,10 @@
-# The unmodified upstream executable, with the ccpatch `claude` wrapper.
-# From 2.1.339, upstream ships an ahead-of-time compiled executable that
-# ccpatch cannot patch. Linux execution requires a host FHS loader.
+# Linux execution requires a host FHS loader.
 {
   lib,
   stdenvNoCC,
   fetchurl,
+  python3,
+  darwin,
   claude-wrapper,
   ccpatch-plugin,
   frozen-flags,
@@ -30,7 +30,7 @@ stdenvNoCC.mkDerivation {
   wrapper = claude-wrapper {
     executable = "${placeholder "out"}/libexec/claude-code/claude";
     proxy = false;
-    thinkingDisplay = true;
+    withoutThinkingDisplay = "${placeholder "out"}/libexec/claude-code/no-print-patch/claude";
     # Load the ccpatch mods. A plugin directory in the environment also
     # reaches the background daemon that this session starts.
     preExec = ''
@@ -41,21 +41,20 @@ stdenvNoCC.mkDerivation {
   };
   passAsFile = [ "wrapper" ];
 
-  # The wrapper uses `--thinking-display`, which `--help` does not list.
-  # Stop the build if an upstream release removes or renames it.
   buildPhase = ''
     runHook preBuild
-    if ! grep -qaF -- '--thinking-display <display>' ./claude; then
-      echo "claude-code-stock: Claude Code ${version} has no --thinking-display option." >&2
-      echo "Update nix/thinking-display.sh for this release." >&2
-      exit 1
-    fi
+    ${python3}/bin/python ${./thinking_display.py} ${source.platform} ./claude ./claude-print
+    ${lib.optionalString stdenvNoCC.hostPlatform.isDarwin ''
+      source ${darwin.signingUtils}
+      sign ./claude-print
+    ''}
     runHook postBuild
   '';
 
   installPhase = ''
     runHook preInstall
-    install -Dm755 ./claude "$out/libexec/claude-code/claude"
+    install -Dm755 ./claude "$out/libexec/claude-code/no-print-patch/claude"
+    install -Dm755 ./claude-print "$out/libexec/claude-code/claude"
     install -Dm755 "$wrapperPath" "$out/bin/claude"
     install -Dm755 ${frozen-flags.command} "$out/bin/ccpatch-flags"
     runHook postInstall
@@ -66,7 +65,7 @@ stdenvNoCC.mkDerivation {
   dontFixup = true;
 
   meta = {
-    description = "Unmodified Claude Code with the ccpatch wrapper";
+    description = "Claude Code with the ccpatch wrapper and native print defaults";
     homepage = "https://github.com/wlritchi/ccpatch";
     license = lib.licenses.unfree;
     mainProgram = "claude";

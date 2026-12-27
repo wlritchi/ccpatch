@@ -32,11 +32,10 @@ already set is kept.
 ## Stock build
 
 From Claude Code 2.1.339, upstream ships an ahead-of-time compiled executable
-with no JavaScript, so ccpatch cannot patch it. `claude-code-stock` is the
-unmodified upstream executable, pinned by the `stock` entry in `upstream.json`,
-with the ccpatch `claude` wrapper. It has none of the patch sets. Its wrapper
-does not configure the compatibility proxy, because the stock executable does
-not use it.
+without the JavaScript that the legacy patch sets edit. `claude-code-stock`
+uses the `stock` pin in `upstream.json`, a native patch for print-mode
+thinking summaries and the ccpatch wrapper. Its wrapper leaves the
+compatibility proxy unconfigured.
 
 ```sh
 nix build .#claude-code-stock
@@ -196,33 +195,29 @@ sessions.
 
 ### Thinking summaries in `-p` runs
 
-Stock Claude Code requests summarized thinking in interactive sessions and in
-`-p --output-format stream-json --verbose` when `showThinkingSummaries` is on.
-In `-p` text and json runs it always requests omitted thinking, so the
-transcript has no summaries.
+For thinking-capable requests, the stock build follows patched 2.1.337.
+An explicit `--thinking-display` wins. Otherwise Claude Code uses its own
+merged `showThinkingSummaries` setting, including enabled user, project
+and local sources, `--settings` and managed policy.
 
-The stock wrapper adds `--thinking-display summarized` to each `-p` or
-`--print` run (also in a short option group such as `-cp`), unless the
-arguments already contain `--thinking-display`. Set
-`CCPATCH_THINKING_SUMMARIES=0` to turn this off.
+| Output                            | Unset or false | True       |
+| --------------------------------- | -------------- | ---------- |
+| Text (also verbose), quiet JSON   | omitted        | summarized |
+| Verbose JSON, verbose stream-json | updates        | summarized |
+| Interactive                       | updates        | summarized |
 
-Differences from the `thinking-summaries-noninteractive` patch set of the
-patched build:
+These are the observed request values with the default model. `updates` is
+a wire value. The hidden flag accepts `summarized`, `omitted` and `highlights`.
+The wrapper passes arguments through unchanged. Local synchronous subagents
+keep configured summaries too. The transcript records the chosen display
+and the thinking content returned by the API. Text output still prints only
+the answer.
 
-- The wrapper does not read `showThinkingSummaries`. It requests summaries in
-  every `-p` run, also when the setting is off.
-- In `-p --output-format stream-json --verbose`, the wrapper requests
-  `summarized` where stock would otherwise request live thinking updates.
-- In the 2.1.337 source, an explicit `--thinking-display` also applies to
-  synchronous subagents, which are otherwise forced to omitted thinking. This
-  was not checked on the AOT releases.
-
-The risk: `--thinking-display` is a hidden flag. `--help` does not list it, and
-upstream can change or remove it without a changelog entry. The
-`claude-code-stock` build stops with an error if the executable does not
-contain the option. If a release removes it with no build in between, every
-wrapped `-p` run fails with an unknown-option error; set
-`CCPATCH_THINKING_SUMMARIES=0` until the wrapper is updated.
+Set `CCPATCH_THINKING_SUMMARIES=0` on launch to use upstream display selection
+with the same wrapper and mods. This also restores upstream's omission of
+summaries for text and quiet JSON even when enabled. `CCPATCH_MODS=0` alone
+does not disable the native patch. See the [replay and drift checks](docs/specs/aot-print-thinking.md)
+before updating the stock pin.
 
 ## Nix integration
 

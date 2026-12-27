@@ -56,7 +56,7 @@
               ./nix/frozen-flags.nix
               ./nix/frozen-flags.sh
               ./nix/ccpatch-flags.sh
-              ./nix/thinking-display.sh
+              ./nix/thinking_display.py
               ./plugin/.claude-plugin/plugin.json
               ./plugin/hooks
             ];

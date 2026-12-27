@@ -42,9 +42,29 @@ not use it.
 nix build .#claude-code-stock
 ```
 
+The stock pin is **2.1.358**. Use this flavor for native Anthropic access.
+For the compatibility proxy, numbered accounts or the full patch suite, use
+the default `claude-code-patched` (2.1.337).
+
 To use it with Home Manager, set `programs.ccpatch.flavor = "stock"` and allow
 the unfree `claude-code-stock` package. With the stock flavor, the proxy service
 is off by default; set `programs.ccpatch.proxy.enable = true` to run it anyway.
+
+### Switching and rollback
+
+Keep the previous generation and launcher options until you have tested a
+fresh session. Let active jobs finish first. A running daemon can keep the
+old executable and plugin environment across a package change. Start the
+next daemon through the selected wrapper. For prompt delivery by a plugin
+mod, omit its development channel argument and keep `--permission-mode auto`
+if you use auto mode.
+
+To roll back, restore the previous Home Manager generation and launcher
+options, or return `programs.ccpatch.flavor` to `"patched"`, allow
+`claude-code-patched` and restore any earlier proxy settings. For a standalone
+install, run `nix build .#claude-code-patched -o result-patched` and use
+`result-patched/bin/claude`. Test with a fresh session. Switching executables
+does not convert saved jobs or guarantee backward-compatible transcripts.
 
 ### Mods
 
@@ -667,22 +687,36 @@ CCPATCH_TEST_PATCHED_BINARY="$PWD/result/libexec/claude-code/claude" \
     -k patched_binary_help
 ```
 
-To check the request bodies of the stock wrapper against a local recording
-server:
+Run the stock host checks on each target with a local recording server.
+They use temporary homes and a fake key. The background test starts a
+private daemon, checks auto mode and the ccpatch tool in a model request,
+stops the worker, resumes the same session and receives a prompt from a
+second fixture plugin without channel arguments.
 
 ```sh
 nix build .#claude-code-stock -o result-stock
 CCPATCH_STOCK_CLAUDE="$PWD/result-stock/bin/claude" \
-  uv run pytest tests/ccpatch/test_thinking_display.py
+  uv run pytest tests/ccpatch/test_thinking_display.py \
+    tests/ccpatch/test_mods_plugin.py tests/ccpatch/test_stock_background.py
 ```
 
-The plugin has its own tests, which need a stock executable. The same variable
-runs them and checks that the wrapper loads the plugin:
+For stock 2.1.358, the three target archives passed SHA-512, architecture
+and option checks. Nix evaluated all three. Only Linux arm64 has run the
+host checks, including an interactive attach before and after resume.
+Linux x86-64 and macOS arm64 still need native builds, the suite above and
+an attached terminal check for visible plugin prompts and auto mode.
+
+With a loopback endpoint on Linux arm64, auto mode honored mock allow and
+deny verdicts for the same file write. It denied the reviewed action when
+the response omitted the verdict. No local classifier request followed.
+This does not establish behavior with a live Anthropic account. Stock does
+not install the local fallback patch, native syntax palette or nested Git
+text patch. See the [migration inventory](docs/specs/aot-native-logic.md#aot-migration-inventory)
+and the [low-memory option](#background-low-memory-threshold).
+
+To run the plugin tests and manifest validation directly:
 
 ```sh
-CCPATCH_STOCK_CLAUDE="$PWD/result-stock/bin/claude" \
-  uv run pytest tests/ccpatch/test_mods_plugin.py
-# Or directly:
 result-stock/libexec/claude-code/claude plugin test plugin
 result-stock/libexec/claude-code/claude plugin validate plugin
 ```

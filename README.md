@@ -31,12 +31,11 @@ already set is kept.
 
 ## Stock build
 
-From Claude Code 2.1.339, upstream ships an ahead-of-time compiled executable
-with no JavaScript, so ccpatch cannot patch it. `claude-code-stock` is the
-unmodified upstream executable, pinned by the `stock` entry in `upstream.json`,
-with the ccpatch `claude` wrapper. It has none of the patch sets. Its wrapper
-does not configure the compatibility proxy, because the stock executable does
-not use it.
+From 2.1.339, upstream ships ahead-of-time (AOT) compiled code. The stock
+flavor uses the upstream provider with the ccpatch wrapper and mods. It
+applies a [native display patch](#thinking-display) to the executable pinned
+by the `stock` entry in `upstream.json`. Its wrapper leaves the compatibility
+proxy off.
 
 ```sh
 nix build .#claude-code-stock
@@ -110,18 +109,27 @@ Differences from the `model-session-only` patch set:
 
 #### Thinking display
 
-Each thinking block shows in full in the main view, without `verbose`. While
-the model thinks, its thinking shows live in a band above the prompt. The band
-shows the last 12 rows and clears when the thinking block ends.
+Completed thinking appears in full as Markdown without verbose mode.
+Tool calls keep their usual grouping. For example, four reads separated
+by thinking still show as one count line. Ctrl+O opens the detailed
+transcript. Print mode keeps its ordinary text output.
 
-Differences from the `thinking-expanded` and `streaming-thinking` patch sets:
+The stock package applies `thinking-expanded` at build time. Loading the
+plugin alone leaves completed blocks under upstream control. `CCPATCH_MODS=0`
+disables the live band and other mods. The native patch remains active.
+To restore upstream grouping and thinking display, build
+`claude-code-stock.override { completedThinking = false; }` or restore the
+previous generation. Start a fresh session. On macOS, the modified
+executable is signed ad hoc and macOS may ask for permissions again.
 
-- Stock Claude Code folds thinking into the summary line of a group of tool
-  calls. The mod unfolds each such group, so the tool calls of the group also
-  show as one row each. Their output stays short.
-- Live thinking shows in the band above the prompt, not in the message list, as
-  raw text, not formatted as markdown. A long block shows only its end.
-- Only the main conversation's thinking shows live, not a subagent's.
+The build requires one matching summary extractor and one matching
+thinking renderer. If either changes, compare the instructions against
+the [2.1.337 behavior](docs/specs/aot-native-logic.md#completed-thinking)
+and rerun the terminal checks before updating the matcher.
+
+While the model thinks, the `streaming-thinking` mod shows the last 12 rows
+as raw text in a band above the prompt. The band clears when the block
+ends. It covers only the main conversation.
 
 #### `compact_session` tool
 
@@ -697,7 +705,8 @@ second fixture plugin without channel arguments.
 nix build .#claude-code-stock -o result-stock
 CCPATCH_STOCK_CLAUDE="$PWD/result-stock/bin/claude" \
   uv run pytest tests/ccpatch/test_thinking_display.py \
-    tests/ccpatch/test_mods_plugin.py tests/ccpatch/test_stock_background.py
+    tests/ccpatch/test_mods_plugin.py tests/ccpatch/test_stock_background.py \
+    tests/ccpatch/test_completed_thinking.py
 ```
 
 For stock 2.1.358, the three target archives passed SHA-512, architecture

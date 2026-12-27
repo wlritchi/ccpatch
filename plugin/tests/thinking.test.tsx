@@ -39,7 +39,7 @@ async function bandText($: Engine): Promise<string[]> {
   return texts.map((t) => t.text);
 }
 
-test("tool groups draw expanded", async ($, on) => {
+test("tool groups keep the host expansion state", async ($, on) => {
   let isExpanded: boolean | undefined;
   on("ui.render", { component: "ToolGroup" }, (_$, e, next) => {
     isExpanded = e.props.isExpanded;
@@ -51,7 +51,7 @@ test("tool groups draw expanded", async ($, on) => {
     component: "ToolGroup",
     props: { calls: [], isActive: false, isExpanded: false },
   });
-  expect(isExpanded).toBe(true);
+  expect(isExpanded).toBe(false);
 });
 
 test("the band shows thinking while it streams", async ($, on) => {

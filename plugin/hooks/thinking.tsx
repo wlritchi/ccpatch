@@ -39,18 +39,8 @@ export function tailRows(text: string, columns: number, rows: number): string[] 
   return out.slice(-Math.max(1, rows));
 }
 
-/**
- * Show each thinking block in full in the main view, and show the main
- * conversation's thinking in a band above the prompt while it streams.
- */
+/** Show the main conversation's thinking above the prompt while it streams. */
 export function registerThinking(on: On): void {
-  // The transcript folds the model's thinking into a tool group's summary
-  // line. An expanded group draws each thinking block and each tool call as
-  // its own row.
-  on("ui.render", { component: "ToolGroup" }, ($, e, next) =>
-    next({ ...e, props: { ...e.props, isExpanded: true } }),
-  );
-
   on("turn.step", async function* ($, e, next) {
     const isMain = e.agentId === undefined;
     try {

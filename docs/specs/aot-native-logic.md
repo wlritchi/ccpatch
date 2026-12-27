@@ -61,7 +61,7 @@ working implementation. The counts describe the JavaScript implementation.
 
 | Set                                 | Count | Best evidence and remaining gap                                                                                                                                            |
 | ----------------------------------- | ----: | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `thinking-expanded`                 |     3 | Shipped mod expands tool groups too.                                                                                                                                       |
+| `thinking-expanded`                 |     3 | Native patch for [completed thinking](#completed-thinking).                                                                                                                |
 | `agents-view-handoff`               |     1 | Upstream already forwards the configuration. Verification only.                                                                                                            |
 | `multi-provider-sdk`                |    18 | Selective routing worked with a mock. Model catalog, pricing, limits, attribution, token counts, side requests and provider-specific conversions remain separate concerns. |
 | `catppuccin-syntax-scopes`          |     1 | Native experiment below. Two Linux arm64 builds only.                                                                                                                      |
@@ -74,6 +74,47 @@ working implementation. The counts describe the JavaScript implementation.
 | `background-low-memory-threshold`   |     1 | Frozen cache works per snapshot. A constant native threshold loses the daemon's environment override.                                                                      |
 | `worktree-nested-git-text`          |     1 | The source patch replaces a regex. No equivalent stock hook or demonstrated AOT replacement.                                                                               |
 | `background-held-credentials`       |     5 | The new set changes dispatch, daemon state and worker startup. Routing a request does not establish equivalent refresh, isolation or worker inheritance.                   |
+
+## Completed thinking
+
+The stock build now runs [aot_thinking.py](../../src/ccpatch/aot_thinking.py).
+The mod API on 2.1.358 exposes calls and one expansion switch on `ToolGroup`.
+It does not expose the thinking in the group. Setting that switch also opens
+groups with no thinking.
+
+The native patch implements the three changes in `thinking_expanded`.
+It takes the existing undefined branch around the inline summary extractor
+in the grouping loop. Tool classification and the following memory-save
+check still run. In the ordinary thinking renderer it skips the early null
+return and passes true for transcript mode and verbosity to that child
+alone. Narration, redacted thinking, the transcript toggle and tool
+rendering keep their own paths. No calls or data move.
+
+To relocate the sites, start at the group loop's null test before the
+assistant and thinking comparisons. On arm64 the first eight characters
+are immediate values, on x64 they are RIP-relative loads. Check that
+the target sets JS undefined (10) before the next null test. In the
+renderer, look after the narration return for the two tests guarding a
+null return and the memo slots for margin, transcript mode, block and
+verbosity (56 through 59 in 2.1.358). Trace the two flags from those
+tests into the child props, separate from the memo writes.
+
+For structural checks, put the four pristine `package/claude` files under
+their platform names (`linux-arm64`, `linux-x64`, `darwin-arm64`, `darwin-x64`)
+in one directory. The test checks the byte changes and simulates renderer
+drift. Run the host check with tmux installed on each target.
+
+```sh
+CCPATCH_THINKING_INPUTS=/path/to/binaries uv run pytest tests/ccpatch/test_aot_thinking.py
+nix build .#claude-code-stock -o result-stock
+CCPATCH_STOCK_CLAUDE="$PWD/result-stock/bin/claude" uv run pytest tests/ccpatch/test_completed_thinking.py
+```
+
+With patched 2.1.337 and stock flavor 2.1.358 on Linux arm64 the mock stream
+shows the leading thought, one four-file count, then the thoughts from
+inside and after that group. The following two pairs each keep one count.
+Ctrl+O shows the eight individual reads and each thought once, and closing
+it restores the counts. The same stream in `-p` prints just the final answer.
 
 ## Where new logic can run
 

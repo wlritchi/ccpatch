@@ -1,10 +1,11 @@
-# The unmodified upstream executable, with the ccpatch `claude` wrapper.
-# From 2.1.339, upstream ships an ahead-of-time compiled executable that
-# ccpatch cannot patch. Linux execution requires a host FHS loader.
+# Stock provider and launcher with native completed thinking and the ccpatch mods.
+# Linux execution requires a host FHS loader.
 {
   lib,
   stdenvNoCC,
   fetchurl,
+  python3,
+  completedThinking ? true,
   claude-wrapper,
   ccpatch-plugin,
   frozen-flags,
@@ -50,6 +51,13 @@ stdenvNoCC.mkDerivation {
       echo "Update nix/thinking-display.sh for this release." >&2
       exit 1
     fi
+    ${lib.optionalString completedThinking ''
+      ${python3.interpreter} ${../src/ccpatch/aot_thinking.py} ${lib.last (lib.splitString "-" source.platform)} ./claude
+      ${lib.optionalString stdenvNoCC.hostPlatform.isDarwin ''
+        /usr/bin/codesign --force --sign - --timestamp=none --preserve-metadata=entitlements,flags ./claude
+        /usr/bin/codesign --verify ./claude
+      ''}
+    ''}
     runHook postBuild
   '';
 
@@ -66,7 +74,7 @@ stdenvNoCC.mkDerivation {
   dontFixup = true;
 
   meta = {
-    description = "Unmodified Claude Code with the ccpatch wrapper";
+    description = "Claude Code with the stock provider and ccpatch wrapper";
     homepage = "https://github.com/wlritchi/ccpatch";
     license = lib.licenses.unfree;
     mainProgram = "claude";

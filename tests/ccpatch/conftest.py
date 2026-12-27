@@ -2,7 +2,7 @@
 
 import json
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
@@ -62,7 +62,14 @@ def _stream(model: str) -> bytes:
 
 
 @pytest.fixture
-def recording_server() -> Iterator[tuple[str, list[dict[str, object]]]]:
+def message_stream() -> Callable[[dict[str, object]], bytes]:
+    return lambda body: _stream(str(body.get("model", "mock")))
+
+
+@pytest.fixture
+def recording_server(
+    message_stream: Callable[[dict[str, object]], bytes],
+) -> Iterator[tuple[str, list[dict[str, object]]]]:
     bodies: list[dict[str, object]] = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -90,7 +97,7 @@ def recording_server() -> Iterator[tuple[str, list[dict[str, object]]]]:
             bodies.append(body)
             model = str(body.get("model", "mock"))
             if body.get("stream"):
-                self._send(_stream(model), "text/event-stream")
+                self._send(message_stream(body), "text/event-stream")
                 return
             message = {
                 "id": "msg_test",

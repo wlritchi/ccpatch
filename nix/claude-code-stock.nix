@@ -1,10 +1,11 @@
-# The unmodified upstream executable, with the ccpatch `claude` wrapper.
-# From 2.1.339, upstream ships an ahead-of-time compiled executable that
-# ccpatch cannot patch. Linux execution requires a host FHS loader.
+# Native model selection on the AOT build, with the ccpatch wrapper.
+# Linux execution requires a host FHS loader.
 {
   lib,
   stdenvNoCC,
   fetchurl,
+  python3,
+  modelSessionOnly ? true,
   claude-wrapper,
   ccpatch-plugin,
   frozen-flags,
@@ -50,6 +51,13 @@ stdenvNoCC.mkDerivation {
       echo "Update nix/thinking-display.sh for this release." >&2
       exit 1
     fi
+    ${lib.optionalString modelSessionOnly ''
+      ${python3.interpreter} ${../src/ccpatch/aot_model.py} ./claude
+      ${lib.optionalString stdenvNoCC.hostPlatform.isDarwin ''
+        /usr/bin/codesign --force --sign - --timestamp=none --preserve-metadata=entitlements,flags ./claude
+        /usr/bin/codesign --verify ./claude
+      ''}
+    ''}
     runHook postBuild
   '';
 
@@ -66,7 +74,7 @@ stdenvNoCC.mkDerivation {
   dontFixup = true;
 
   meta = {
-    description = "Unmodified Claude Code with the ccpatch wrapper";
+    description = "Native Claude Code with the ccpatch wrapper";
     homepage = "https://github.com/wlritchi/ccpatch";
     license = lib.licenses.unfree;
     mainProgram = "claude";

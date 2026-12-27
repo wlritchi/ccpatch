@@ -31,12 +31,10 @@ already set is kept.
 
 ## Stock build
 
-From Claude Code 2.1.339, upstream ships an ahead-of-time compiled executable
-with no JavaScript, so ccpatch cannot patch it. `claude-code-stock` is the
-unmodified upstream executable, pinned by the `stock` entry in `upstream.json`,
-with the ccpatch `claude` wrapper. It has none of the patch sets. Its wrapper
-does not configure the compatibility proxy, because the stock executable does
-not use it.
+From Claude Code 2.1.339, upstream ships an ahead-of-time compiled executable.
+`claude-code-stock` uses the `stock` pin in `upstream.json`, the native
+[session-only model patch](#session-only-model) and the ccpatch wrapper.
+The wrapper leaves the compatibility proxy off.
 
 ```sh
 nix build .#claude-code-stock
@@ -66,11 +64,31 @@ install, run `nix build .#claude-code-patched -o result-patched` and use
 `result-patched/bin/claude`. Test with a fresh session. Switching executables
 does not convert saved jobs or guarantee backward-compatible transcripts.
 
+### Session-only `/model`
+
+`/model <name>`, `/model default`, the model picker (also Alt+P), and the
+Model row or `model=…` shorthand in `/config` switch only the current session.
+The picker says “This session only”. Enter confirms the model and any effort
+adjustment. The separate session-only shortcut disappears. To save a model
+for future sessions, edit `model` in user settings. A separate `/effort`
+command still has its usual persistence behaviour.
+
+The [AOT patch](src/ccpatch/aot_model.py) selects the non-saving paths before
+any default write. It leaves the settings file alone even when symlinked or
+malformed. The old restore hook is gone. Loading the plugin alone on an
+upstream executable no longer changes model persistence.
+
+`CCPATCH_MODS=0` disables the plugin and leaves this native change in place.
+For an upstream model picker and writes, rebuild with
+`claude-code-stock.override { modelSessionOnly = false; }` and start a fresh
+session. On macOS the patched binary needs an ad hoc signature and may
+prompt again for system permissions.
+
 ### Mods
 
 The stock wrapper loads the ccpatch plugin in `plugin/` (the `ccpatch-plugin`
 package). The plugin is a set of mods: hooks modules that run inside Claude
-Code. They give the stock executable five behaviours of the patched build, with
+Code. They give the stock executable four behaviours of the patched build, with
 a different user interface in places. The wrapper adds the plugin to
 `CLAUDE_CODE_PLUGIN_DIRS` and keeps the directories that are already in that
 variable. Set `CCPATCH_MODS=0` to start without the mods.
@@ -84,29 +102,6 @@ give these behaviours. The mods also work on stock Claude Code 2.1.337, the
 release that the patched build pins; they were tested there and on 2.1.346 and
 2.1.347. Without the Nix wrapper, load them with
 `claude --plugin-dir <checkout>/plugin`.
-
-#### Session-only `/model`
-
-`/model <name>`, an Enter in the `/model` picker, and a model change in
-`/config` change the model of the current session only. The default model for
-new sessions stays as it was. An effort change in the picker also stays in the
-session.
-
-Stock Claude Code switches the model and saves it in the user `settings.json`
-in one step. The mod lets the save happen, and then writes back the earlier
-values of `model`, `effortLevel` and `modelSettings.<model>.effortLevel`. It
-does not change other keys. If `settings.json` is a symbolic link, the mod
-writes the file that the link leads to.
-
-Differences from the `model-session-only` patch set:
-
-- The picker still says "Your pick is the default for new sessions" and "enter
-  to save", and the result line still says "saved as your default for new
-  sessions". A toast says that the default is unchanged.
-- For a moment, `settings.json` holds the new model. A session that starts in
-  that moment uses it as its default.
-- If `settings.json` is not valid JSON, the mod does not restore it and shows a
-  toast.
 
 #### Thinking display
 
@@ -699,6 +694,24 @@ CCPATCH_STOCK_CLAUDE="$PWD/result-stock/bin/claude" \
   uv run pytest tests/ccpatch/test_thinking_display.py \
     tests/ccpatch/test_mods_plugin.py tests/ccpatch/test_stock_background.py
 ```
+
+For model selection, install tmux and run the terminal checks on each host.
+These start concurrent sessions on a private socket and compare real request
+bodies, settings file identity, change time and contents. To check the native
+edit and drift detection separately, point `CCPATCH_AOT_MODEL_INPUT` at the
+pristine `package/claude` from any pinned stock archive.
+
+```sh
+CCPATCH_STOCK_CLAUDE="$PWD/result-stock/bin/claude" \
+  uv run pytest tests/ccpatch/test_aot_model.py
+CCPATCH_AOT_MODEL_INPUT="$PWD/package/claude" \
+  uv run pytest tests/ccpatch/test_aot_model.py -k drift
+```
+
+The build checks Bun image format, string cells, instructions and branch
+targets. On drift, inspect the picker’s default callback read, both command
+handlers and the model and effort saves in the config handler before
+updating the checks. Repeat the terminal tests even if the build succeeds.
 
 For stock 2.1.358, the three target archives passed SHA-512, architecture
 and option checks. Nix evaluated all three. Only Linux arm64 has run the

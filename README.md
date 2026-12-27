@@ -144,55 +144,66 @@ Differences from the `compact-session-tool` patch set:
 
 #### Retraction archive
 
-Stock Claude Code removes some rows from the main transcript file after it
-writes them: a retraction. It does this, for example, when the model's reply
-asks for a tool call but has none, and Claude Code retries the request. Stock
-keeps no copy. The mod copies each row of the main conversation as Claude Code
-stores it. When a turn ends, and again one second later, it compares the copies
-with the transcript file. For each row that the file no longer has, and that a
-later row of the file follows, the mod writes:
+When Claude retries a malformed tool call it can retract the attempt, even
+the last reply of a session. The stock mod keeps one private file per removed
+main-conversation row beside the transcript, under
+`<session id>/ccpatch-retracted/<row uuid>.json`. It leaves the transcript and
+active conversation to Claude. No archive text goes into a system message,
+the terminal, the log or a model request. As with a transcript, a tool with
+file access or a backup can still read these files.
 
-- a file `<session id>/ccpatch-retracted/<row uuid>.json` beside the transcript
-  file, in the session's folder. It holds the row as stored (its type, role and
-  content blocks: text, thinking, tool calls and tool results), the uuids of the
-  rows of the file before and after it, the other rows retracted with it, and
-  when the mod copied the row and found it missing;
-- one system row per check in the transcript, named `ccpatch.retracted`. The
-  transcript shows its first line, dim ("ccpatch kept 2 retracted rows
-  (thinking, text)"). The transcript view (ctrl+o) shows the retracted content,
-  up to 20000 characters. The row's data holds the same records as the files,
-  without the content when it is larger than 90000 characters.
+For local recovery, inspect a copy in a private terminal. In the archive
+directory, this lists the new records in observed order without printing the
+messages.
 
-Claude Code loads the row on resume and never sends it to the model. The model
-can read the files and the transcript with its own tools. The files stay as long
-as the session's folder does.
+```sh
+jq -s 'map(select(.type == "ccpatch-retracted")) | sort_by(.placement.index) |
+  map({originalUuid, retractedAt, source, placement})' ./*.json
+```
 
-`/compact` keeps the earlier rows in the file, but Claude Code can later rewrite
-the file without the rows before a compaction. The mod does not archive those
-rows. It checks before each compaction and before a session swap (`/clear`,
-`/resume`). It does not watch
-subagents: stock keeps the retracted rows of a subagent in its transcript.
+Decode `payloadJson` with `jq '.payloadJson | fromjson' FILE`. For the live
+version use `jq '(.livePayloadJson // .payloadJson) | fromjson' FILE`. A record
+larger than 3 MiB has a small `ccpatch-retracted-parts` manifest. Concatenate
+its numbered pieces in order (`cat FILE.part????`) and pipe the result into
+the same decoder. Older mod files with a `message` field stay untouched.
 
-Differences from the `retraction-archive` patch set:
+The mod observes appends, the live message list and the local file. At a
+possible retry, it lets the writer drain for up to 375 ms before returning
+from the model step. It checks for live evictions before engine notes, checks
+Claude's explicit retraction UUIDs and keeps checking disk changes every two
+seconds after a turn and at session end. A row waiting for its first write is
+not evidence of a deletion. Compaction and rewind retire the earlier watches.
+Subagent files keep their own rows.
 
-- The mod keeps the row as stored, not the whole transcript record: no parent
-  uuid, timestamps, structured tool result or the live version of the row.
-  Placement is the uuids of the rows before and after, not indices.
-- The archive is a system row of the stock format and a set of files. The
-  patched build puts a `ccpatch-retracted` record in place of the removed row.
-- The mod finds a retraction only when the turn ends. If the session ends
-  within one second of that, the retraction can be lost. A retraction that no
-  later row follows is found at the next turn.
-- In a `-p` run, Claude Code does not always store the system row of the last
-  turn, so only the files have the archive.
-- Display code cannot read the archive from the process: there is no
-  `__ccpatchRuntime.retractions.snapshot`. It reads the files or the system
-  rows.
+The [archive format](#retraction-archives) also records the append door,
+origin, observation time and available step usage. A `transcript` source
+keeps the complete JSON record with its physical line index, plus live fields
+when they differ. A `session.append` source means only the live blocks were
+observable. In particular, a background worker can evict a reply before it
+appears on disk. The hook API omits some native fields, including the request
+ID, exact creation timestamp and parent in that case. The mod never invents
+these fields. Display code in this plugin can import `snapshot(sessionId)`
+from `hooks/retraction-archive.ts` for detached entries and their UUID timeline.
+Resume reads these files and legacy inline records.
 
-The patched build does not load the plugin. If you load it there, the mod skips
-rows that the patch set already archived. The mod was tested with a malformed
-tool call reply on stock 2.1.337, 2.1.346 and 2.1.354, in `-p` and interactive
-sessions.
+The mod writes only for a local transcript. It retains pending copies in
+memory and retries failed saves while the session runs. A persistent error,
+a crash, or a removal between observations with neither a visible transition
+nor a retry marker can still lose data. The mod cannot enter the native write
+queue. The files share the session directory's lifetime. Project purge removes
+them. Deleting only the JSONL by hand leaves them behind. To roll back, start
+a fresh process and daemon with the prior wrapper and plugin. `CCPATCH_MODS=0`
+disables all bundled mods. Neither operation rewrites saved history.
+
+Run this check on each host after a Claude update. It exercises repeated
+multi-block retractions, exit during retry, print and background resume,
+compaction, local project purge and disabled persistence against loopback.
+
+```sh
+nix build .#claude-code-stock -o result-stock
+CCPATCH_STOCK_CLAUDE="$PWD/result-stock/bin/claude" \
+  uv run pytest tests/ccpatch/test_stock_retractions.py tests/ccpatch/test_mods_plugin.py
+```
 
 ### Thinking summaries in `-p` runs
 

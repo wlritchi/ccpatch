@@ -706,12 +706,14 @@ host checks, including an interactive attach before and after resume.
 Linux x86-64 and macOS arm64 still need native builds, the suite above and
 an attached terminal check for visible plugin prompts and auto mode.
 
-With a loopback endpoint on Linux arm64, auto mode honored mock allow and
-deny verdicts for the same file write. It denied the reviewed action when
-the response omitted the verdict. No local classifier request followed.
-This does not establish behavior with a live Anthropic account. Stock does
-not install the local fallback patch, native syntax palette or nested Git
-text patch. See the [migration inventory](docs/specs/aot-native-logic.md#aot-migration-inventory)
+Stock 2.1.358 can request its own auto mode review when a completed
+response lacks a server review and the client classifier is available.
+With nonessential traffic disabled and no flag cache loaded, the same
+write was denied on stock 2.1.358 and patched 2.1.337. See the
+[auto mode host checks](docs/specs/auto-mode-local-fallback.md) for
+endpoint, policy and credential controls and limits of the mocks.
+Stock keeps the upstream fallback switch and omits the native syntax
+palette and nested Git text patches. See the [migration inventory](docs/specs/aot-native-logic.md#aot-migration-inventory)
 and the [low-memory option](#background-low-memory-threshold).
 
 To run the plugin tests and manifest validation directly:

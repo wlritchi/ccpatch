@@ -1,7 +1,7 @@
 {
   "name": "ccpatch",
-  "version": "0.2.0",
-  "description": "ccpatch behaviour for stock Claude Code: session-only /model, live thinking, a compact_session tool, and an archive of retracted rows",
+  "version": "0.3.0",
+  "description": "ccpatch behaviour for stock Claude Code: live thinking, compact_session, retraction archives and nested Git checks",
   "author": { "name": "Luc Ritchie" },
   "homepage": "https://github.com/wlritchi/ccpatch"
 }

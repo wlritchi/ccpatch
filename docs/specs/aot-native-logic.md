@@ -14,8 +14,9 @@ Two experiments change the estimate.
   the assembled request and preserves streaming, including a tool round trip.
   A routing failure can send the prompt to the wrong server.
 
-Neither experiment changes a shipped package. The provider result is worth
-testing before committing to a [gateway for all
+The original experiments below were separate from the shipped packages.
+The syntax changes are now available in a separate package. The provider
+result is worth testing before committing to a [gateway for all
 traffic](aot-extension-points.md#providers).
 
 ## AOT migration inventory
@@ -55,24 +56,24 @@ print(len(sets), sum(len(s.patches) for s in sets))
 PY
 ```
 
-The table combines the [stock tests](aot-extension-points.md), the earlier
-flag experiments and the two experiments below. A candidate still needs a
-working implementation. The counts describe the JavaScript implementation.
+The table tracks the 2.1.358 workstation build as of 2026-12-27. The counts
+describe the earlier JavaScript implementation. See the [host checks](../../README.md#development-and-validation)
+for the remaining platform coverage.
 
 | Set                                 | Count | Best evidence and remaining gap                                                                                                                                            |
 | ----------------------------------- | ----: | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `thinking-expanded`                 |     3 | Native patch for [completed thinking](#completed-thinking).                                                                                                                |
 | `agents-view-handoff`               |     1 | Upstream already forwards the configuration. Verification only.                                                                                                            |
 | `multi-provider-sdk`                |    18 | Selective routing worked with a mock. Model catalog, pricing, limits, attribution, token counts, side requests and provider-specific conversions remain separate concerns. |
-| `catppuccin-syntax-scopes`          |     1 | Native experiment below. Two Linux arm64 builds only.                                                                                                                      |
-| `thinking-summaries-noninteractive` |     2 | Shipped wrapper requests summaries in print mode. It ignores the setting and can change stream-json behaviour. Explicit display choices win.                               |
-| `compact-session-tool`              |     3 | Shipped mod compacts between turns. The host rejected compaction inside a step. No print-mode tool.                                                                        |
-| `streaming-thinking`                |     4 | The terminal mod streams Markdown inline for the main session and subagents. Blocks over 96,000 characters have page controls.                                             |
-| `model-session-only`                |     2 | Shipped mod restores the saved default. Stock wording and a window with the new default on disk remain.                                                                    |
-| `retraction-archive`                |     0 | The [shipped mod](../../README.md#retraction-archive) checks at turn end. It can miss late removals and preserves less metadata.                                           |
-| `auto-mode-local-fallback`          |     1 | Previous spike located the flag read. The host smoke test did not exercise a fallback decision.                                                                            |
-| `background-low-memory-threshold`   |     1 | Frozen cache works per snapshot. A constant native threshold loses the daemon's environment override.                                                                      |
-| `worktree-nested-git-text`          |     1 | The source patch replaces a regex. No equivalent stock hook or demonstrated AOT replacement.                                                                               |
+| `catppuccin-syntax-scopes`          |     1 | [Opt-in AOT package](aot-catppuccin.md) with 24 dark syntax scopes.                                                                                                        |
+| `thinking-summaries-noninteractive` |     2 | Shipped [native print defaults](aot-print-thinking.md) use upstream settings and preserve explicit choices and local synchronous agent summaries.                          |
+| `compact-session-tool`              |     3 | [Mod](../../README.md#compact_session-tool) triggers the in-turn check after the tool batch, including in print mode. Requires auto-compaction.                            |
+| `streaming-thinking`                |     4 | [Mod](../../README.md#thinking-display) shows inline Markdown for the active conversation or subagent. Long streams use pages.                                             |
+| `model-session-only`                |     2 | Native patch for both commands, the picker and config. See [host checks](../../README.md#session-only-model).                                                              |
+| `retraction-archive`                |     0 | The [mod](../../README.md#retraction-archive) observes live evictions and local records. A live-only row lacks private native metadata.                                    |
+| `auto-mode-local-fallback`          |     1 | [Native fallback](auto-mode-local-fallback.md) tested on 2.1.358. Stock respects a disabled rollout switch.                                                                |
+| `background-low-memory-threshold`   |     1 | [Native variants](aot-low-memory.md) follow the daemon's environment on launch.                                                                                            |
+| `worktree-nested-git-text`          |     1 | [Mod with a shell parser](../../README.md#nested-shell-text-in-worktree-sessions) for worktree sessions.                                                                   |
 | `background-held-credentials`       |     5 | The new set changes dispatch, daemon state and worker startup. Routing a request does not establish equivalent refresh, isolation or worker inheritance.                   |
 
 ## Completed thinking

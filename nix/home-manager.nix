@@ -34,7 +34,7 @@ in
       default = "patched";
       description = ''
         Which Claude Code build to install: `patched`, the pinned release with
-        the ccpatch patch sets, or `stock`, the unmodified upstream executable
+        the ccpatch patch sets, or `stock`, the native AOT build
         with the ccpatch mods.
       '';
     };

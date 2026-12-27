@@ -4,8 +4,13 @@ import json
 import os
 import re
 import subprocess
+import tempfile
 import time
+import uuid
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
+from socketserver import UnixStreamServer
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -27,8 +32,113 @@ export const register = (on) => {
 """
 
 
+def _deliver(config: Path, runtime: Path, sid: str, marker: str) -> None:
+    """Serve a single synthetic batch to the real hook in this worker only."""
+    deadline = time.monotonic() + 35
+    while True:
+        workers = [
+            f.stem
+            for f in (config / "sessions").glob("*.json")
+            if f.stem.isdecimal() and json.loads(f.read_text()).get("sessionId") == sid
+        ]
+        if workers:
+            break
+        assert time.monotonic() < deadline, "worker did not register"
+        time.sleep(0.1)
+    (pid,) = workers
+    directory = runtime / "claude-notifications"
+    directory.mkdir(mode=0o700, exist_ok=True)
+    socket = directory / f"{pid}.mod.sock"
+    sent = acknowledged = False
+
+    class Relay(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+        def reply(self, data: object) -> None:
+            payload = json.dumps(data).encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def do_GET(self) -> None:
+            nonlocal sent
+            location = urlsplit(self.path)
+            if location.path != "/next" or parse_qs(location.query).get("session") != [
+                sid
+            ]:
+                self.send_error(404)
+                return
+            batch = None if sent else {"id": 37, "count": 1, "text": marker}
+            sent = True
+            self.reply({"mode": "mod", "session_id": sid, "batch": batch})
+
+        def do_POST(self) -> None:
+            nonlocal acknowledged
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            acknowledged = sent and self.path == "/ack" and body == {"batch": 37}
+            self.reply({})
+
+    with UnixStreamServer(str(socket), Relay) as server:
+        server.timeout = 0.5
+        while not acknowledged:
+            assert time.monotonic() < deadline, (
+                f"no worker ack for {marker}, sent={sent}"
+            )
+            server.handle_request()
+
+
+def _attach(
+    wrapper: str, job: str, work: Path, env: dict[str, str], marker: str
+) -> None:
+    server = ["tmux", "-L", f"ccpatch-attach-{uuid.uuid4().hex}", "-f", "/dev/null"]
+
+    def run(*args: str, check: bool = True) -> str:
+        return subprocess.run(  # noqa: S603 - private named test server
+            [*server, *args],
+            env=env,
+            cwd=work,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=check,
+        ).stdout
+
+    run("new-session", "-d", "-x", "150", "-y", "50", wrapper, "attach", job)
+    try:
+        deadline = time.monotonic() + 30
+        while True:
+            pane = run("capture-pane", "-p", "-S", "-")
+            if marker in pane and "mock reply" in pane and "auto" in pane.lower():
+                return
+            assert time.monotonic() < deadline, pane
+            time.sleep(0.1)
+    finally:
+        run("kill-server", check=False)
+
+
+def test_subspace_worker(
+    recording_server: tuple[str, list[dict[str, object]]],
+) -> None:
+    hook = os.environ.get("CCPATCH_SUBSPACE_MOD")
+    if not hook:
+        pytest.skip("set CCPATCH_SUBSPACE_MOD to Subspace's hooks/register.ts")
+    # Keep Unix socket names short, even with a long pytest or macOS TMPDIR.
+    with tempfile.TemporaryDirectory(dir="/tmp") as root:
+        _background(Path(root).resolve(), recording_server, Path(hook))
+
+
 def test_background_mods_and_resume(
     tmp_path: Path, recording_server: tuple[str, list[dict[str, object]]]
+) -> None:
+    _background(tmp_path, recording_server, None)
+
+
+def _background(
+    tmp_path: Path,
+    recording_server: tuple[str, list[dict[str, object]]],
+    hook: Path | None,
 ) -> None:
     wrapper = os.environ.get("CCPATCH_STOCK_CLAUDE")
     if not wrapper:
@@ -51,7 +161,8 @@ def test_background_mods_and_resume(
         '{"name":"fixture","version":"1.0.0"}'
     )
     (plugin / "hooks/hooks.json").write_text('{"modules":["./register.ts"]}')
-    (plugin / "hooks/register.ts").write_text(RELAY)
+    # Copy only the hook module. Never start the real relay or other plugins.
+    (plugin / "hooks/register.ts").write_text(hook.read_text() if hook else RELAY)
     (config / ".claude.json").write_text(
         json.dumps(
             {
@@ -153,6 +264,10 @@ def test_background_mods_and_resume(
         assert Path(state["cwd"]).samefile(work)
         sid = state["sessionId"]
         check_turn(sid, "launch-marker")
+        if hook:
+            _deliver(config, runtime, sid, "delivery-marker")
+            check_turn(sid, "delivery-marker")
+            _attach(wrapper, job, work, env, "delivery-marker")
         claude("stop", job)
         # Stop can return before the worker exits. Resuming a running job
         # forks the session and would hide a failure to restore its options.
@@ -162,9 +277,14 @@ def test_background_mods_and_resume(
         ):
             assert time.monotonic() < deadline, "background worker did not stop"
             time.sleep(0.1)
-        (work / "inbox").write_text("resume-marker")
+        if not hook:
+            (work / "inbox").write_text("resume-marker")
         assert f"backgrounded · {job}" in claude("--bg", "--resume", sid)
+        if hook:
+            _deliver(config, runtime, sid, "resume-marker")
         check_turn(sid, "resume-marker")
+        if hook:
+            _attach(wrapper, job, work, env, "resume-marker")
         assert "resume-marker" in claude("logs", job)
     finally:
         if (config / "daemon.lock").exists():

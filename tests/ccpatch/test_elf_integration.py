@@ -63,7 +63,14 @@ def binary_info() -> tuple[bytes, bool]:
     if path is None:
         pytest.skip("no Claude Bun binary found (set CCPATCH_TEST_BINARY)")
     assert path is not None  # narrow type: pytest.skip above does not return
-    return path.read_bytes(), explicit
+    data = path.read_bytes()
+    # The workstation profile may point to stock. Bun itself can contain
+    # unaligned copies of the magic, so check for the page-aligned image.
+    if not explicit and data.rfind(b"BUNAOT01") % 4096 == 0:
+        pytest.skip(
+            "installed Claude uses AOT, set CCPATCH_TEST_BINARY for source tests"
+        )
+    return data, explicit
 
 
 @pytest.fixture(scope="module")

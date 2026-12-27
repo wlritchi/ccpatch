@@ -22,6 +22,7 @@
             builtins.elem (nixpkgs.lib.getName pkg) [
               "claude-code-patched"
               "claude-code-stock"
+              "claude-code-catppuccin"
             ];
         };
     in
@@ -56,7 +57,7 @@
               ./nix/frozen-flags.nix
               ./nix/frozen-flags.sh
               ./nix/ccpatch-flags.sh
-              ./nix/thinking-display.sh
+              ./nix/thinking_display.py
               ./plugin/.claude-plugin/plugin.json
               ./plugin/hooks
             ];
@@ -69,6 +70,7 @@
             cc-openai-proxy
             claude-code-patched
             claude-code-stock
+            claude-code-catppuccin
             ;
           unit-tests =
             pkgs.runCommand "ccpatch-tests"
@@ -80,6 +82,7 @@
                   ]))
                   pkgs.nodejs_24
                   pkgs.jq
+                  pkgs.shfmt
                   pkgs.gawk
                 ];
               }
@@ -109,6 +112,8 @@
               pkgs.uv
               pkgs.nodejs_24
               pkgs.nixfmt
+              pkgs.shfmt
+              pkgs.tmux
               pkgs.oxfmt
             ];
           };

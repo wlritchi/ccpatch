@@ -16,9 +16,10 @@ nix build .#ccpatch .#cc-openai-proxy
 ```
 
 The default package is `claude-code-patched`. Other outputs are
-`claude-code-stock`, `ccpatch`, `cc-openai-proxy`, and
-`cc-openai-proxy-launcher`. All four platform sources of both Claude builds are
-pinned in `upstream.json`; `flake.lock` pins the Nix build dependencies.
+`claude-code-stock`, `claude-code-catppuccin`, `ccpatch-plugin`, `ccpatch`,
+`cc-openai-proxy` and `cc-openai-proxy-launcher`. The four platform sources
+for each Claude version are pinned in `upstream.json`. The build dependencies
+are pinned in `flake.lock`.
 
 Linux execution currently requires an FHS host loader. The executable is not
 modified with `patchelf`, which could damage the Bun container. NixOS needs a
@@ -31,11 +32,11 @@ already set is kept.
 
 ## Stock build
 
-From 2.1.339, upstream ships ahead-of-time (AOT) compiled code. The stock
-flavor uses the upstream provider with the ccpatch wrapper and mods. It
-applies a [native display patch](#thinking-display) to the executable pinned
-by the `stock` entry in `upstream.json`. Its wrapper leaves the compatibility
-proxy off.
+The stock flavor uses Claude Code's native Anthropic support. It combines
+build-time edits to the ahead-of-time (AOT) executable with a plugin.
+It does not start the provider proxy. Use `CCPATCH_MODS=0` to disable the
+bundled plugin. The native changes to model selection, completed thinking
+and print defaults are independent of that switch.
 
 ```sh
 nix build .#claude-code-stock
@@ -49,6 +50,20 @@ To use it with Home Manager, set `programs.ccpatch.flavor = "stock"` and allow
 the unfree `claude-code-stock` package. With the stock flavor, the proxy service
 is off by default; set `programs.ccpatch.proxy.enable = true` to run it anyway.
 
+### Catppuccin on AOT
+
+`nix build .#claude-code-catppuccin -o result-palette` builds the stock pin
+with all 24 Catppuccin Macchiato dark syntax scopes. Run
+`result-palette/bin/claude` in a truecolor terminal. It uses the stock wrapper
+and mods. The palette is part of the executable, so `CCPATCH_MODS=0` leaves it
+in place. To roll back, start a fresh session with `claude-code-stock`.
+
+For Home Manager, keep `flavor = "stock"`, set `programs.ccpatch.package` to
+the flake's `claude-code-catppuccin` package and allow that package if
+building with your own Nixpkgs. Remove the package override to roll back.
+Darwin requires ad-hoc signing and still needs a Mac test.
+See the [build checks and host tests](docs/specs/aot-catppuccin.md).
+
 ### Switching and rollback
 
 Keep the previous generation and launcher options until you have tested a
@@ -58,6 +73,9 @@ next daemon through the selected wrapper. For prompt delivery by a plugin
 mod, omit its development channel argument and keep `--permission-mode auto`
 if you use auto mode.
 
+For stock 2.1.358 before the native changes, build the flake at commit
+`017e5d8` with the `claude-code-stock` output.
+
 To roll back, restore the previous Home Manager generation and launcher
 options, or return `programs.ccpatch.flavor` to `"patched"`, allow
 `claude-code-patched` and restore any earlier proxy settings. For a standalone
@@ -65,12 +83,31 @@ install, run `nix build .#claude-code-patched -o result-patched` and use
 `result-patched/bin/claude`. Test with a fresh session. Switching executables
 does not convert saved jobs or guarantee backward-compatible transcripts.
 
+### Session-only `/model`
+
+`/model <name>`, `/model default`, the model picker (also Alt+P), and the
+Model row or `model=…` shorthand in `/config` switch only the current session.
+The picker says “This session only”. Enter confirms the model and any effort
+adjustment. The separate session-only shortcut disappears. To save a model
+for future sessions, edit `model` in user settings. A separate `/effort`
+command still has its usual persistence behaviour.
+
+The [AOT patch](src/ccpatch/aot_model.py) selects the non-saving paths before
+any default write. It leaves the settings file alone even when symlinked or
+malformed. The old restore hook is gone. Loading the plugin alone on an
+upstream executable no longer changes model persistence.
+
+`CCPATCH_MODS=0` disables the plugin and leaves this native change in place.
+For an upstream model picker and writes, rebuild with
+`claude-code-stock.override { modelSessionOnly = false; }` and start a fresh
+session. On macOS the patched binary needs an ad hoc signature and may
+prompt again for system permissions.
+
 ### Mods
 
 The stock wrapper loads the ccpatch plugin in `plugin/` (the `ccpatch-plugin`
-package). The plugin is a set of mods: hooks modules that run inside Claude
-Code. They give the stock executable five behaviours of the patched build, with
-a different user interface in places. The wrapper adds the plugin to
+package). Its hooks implement live thinking, compaction, retraction archiving
+and nested Git checks. The wrapper adds the plugin to
 `CLAUDE_CODE_PLUGIN_DIRS` and keeps the directories that are already in that
 variable. Set `CCPATCH_MODS=0` to start without the mods.
 
@@ -78,34 +115,11 @@ A background session gets the mods when the background daemon was started by
 the wrapper, because the daemon keeps the environment of the session that
 started it.
 
-The patched build does not load the plugin, because its patch sets already
-give these behaviours. The mods also work on stock Claude Code 2.1.337, the
-release that the patched build pins; they were tested there and on 2.1.346 and
-2.1.347. Without the Nix wrapper, load them with
-`claude --plugin-dir <checkout>/plugin`.
-
-#### Session-only `/model`
-
-`/model <name>`, an Enter in the `/model` picker, and a model change in
-`/config` change the model of the current session only. The default model for
-new sessions stays as it was. An effort change in the picker also stays in the
-session.
-
-Stock Claude Code switches the model and saves it in the user `settings.json`
-in one step. The mod lets the save happen, and then writes back the earlier
-values of `model`, `effortLevel` and `modelSettings.<model>.effortLevel`. It
-does not change other keys. If `settings.json` is a symbolic link, the mod
-writes the file that the link leads to.
-
-Differences from the `model-session-only` patch set:
-
-- The picker still says "Your pick is the default for new sessions" and "enter
-  to save", and the result line still says "saved as your default for new
-  sessions". A toast says that the default is unchanged.
-- For a moment, `settings.json` holds the new model. A session that starts in
-  that moment uses it as its default.
-- If `settings.json` is not valid JSON, the mod does not restore it and shows a
-  toast.
+The patched build uses its own patch sets and does not load this plugin.
+Without the Nix wrapper, build the plugin with
+`nix build .#ccpatch-plugin -o result-plugin` and load it with
+`claude --plugin-dir "$PWD/result-plugin"`. The [nested shell check](#nested-shell-text-in-worktree-sessions)
+needs the parser path set by that build.
 
 #### Thinking display
 
@@ -153,104 +167,122 @@ start a fresh session. `CCPATCH_MODS=0` disables all ccpatch mods.
 
 #### `compact_session` tool
 
-The model can call `mcp__ccpatch__compact_session` to compact the session.
-Compaction runs when the turn ends. Then the plugin sends the prompt "The
-compaction that you scheduled with compact_session is done. Continue the task.",
-so the model continues its work. A second call within 300 seconds schedules
-nothing. The tool needs no permission rule.
+The main conversation can call `mcp__ccpatch__compact_session` in the
+terminal, in a background worker and in print mode (`-p`). It needs no
+permission rule. After the current batch of tools finishes, Claude Code
+runs its own auto-compaction check before the next model request. The model
+continues in the same turn with the summary and recent tool results.
+The mod submits no prompt. As in the patched build, a call within 300
+seconds of the first does nothing.
 
-Differences from the `compact-session-tool` patch set:
+Subagents cannot compact the main session. An interruption cancels any
+pending request. Auto-compaction must be enabled and healthy. Claude Code
+can skip compaction, for example when there is no older assistant message
+to summarize. A skipped request does not carry over to the next turn.
 
-- The tool name has the `mcp__ccpatch__` prefix.
-- The patched build compacts before the next model request inside the turn.
-  The mod compacts after the turn, so the tool result tells the model to end its
-  turn. Continuing takes one more short turn, also when the task was done.
-- `-p` runs do not get the tool, because the process ends with its last turn,
-  before a compaction can run.
-- A subagent's call is refused. If the user interrupts the turn, the compaction
-  does not run.
+The mod temporarily sets `CLAUDE_CODE_AUTO_COMPACT_WINDOW` to the model's
+context size and `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` to 0.0001 percent.
+An explicit window makes the engine check the threshold even on models
+that usually wait for a context error. The mod restores the previous
+environment as the engine enters compaction, or at the next step or turn
+end if the engine skips it. These variables are process-wide. An unrelated
+child started during that brief interval can inherit them. A policy that
+blocks the writes can prevent the tool from working.
+
+The stock build checks for the batch event and both variable names. After
+an update, run the [host tests](#development-and-validation) to check event
+order and behavior. To roll back, restore the previous stock generation
+or use the [patched build](#switching-and-rollback) and start a fresh
+session and daemon.
 
 #### Retraction archive
 
-Stock Claude Code removes some rows from the main transcript file after it
-writes them: a retraction. It does this, for example, when the model's reply
-asks for a tool call but has none, and Claude Code retries the request. Stock
-keeps no copy. The mod copies each row of the main conversation as Claude Code
-stores it. When a turn ends, and again one second later, it compares the copies
-with the transcript file. For each row that the file no longer has, and that a
-later row of the file follows, the mod writes:
+When Claude retries a malformed tool call it can retract the attempt, even
+the last reply of a session. The stock mod keeps one private file per removed
+main-conversation row beside the transcript, under
+`<session id>/ccpatch-retracted/<row uuid>.json`. It leaves the transcript and
+active conversation to Claude. No archive text goes into a system message,
+the terminal, the log or a model request. As with a transcript, a tool with
+file access or a backup can still read these files.
 
-- a file `<session id>/ccpatch-retracted/<row uuid>.json` beside the transcript
-  file, in the session's folder. It holds the row as stored (its type, role and
-  content blocks: text, thinking, tool calls and tool results), the uuids of the
-  rows of the file before and after it, the other rows retracted with it, and
-  when the mod copied the row and found it missing;
-- one system row per check in the transcript, named `ccpatch.retracted`. The
-  transcript shows its first line, dim ("ccpatch kept 2 retracted rows
-  (thinking, text)"). The transcript view (ctrl+o) shows the retracted content,
-  up to 20000 characters. The row's data holds the same records as the files,
-  without the content when it is larger than 90000 characters.
+For local recovery, inspect a copy in a private terminal. In the archive
+directory, this lists the new records in observed order without printing the
+messages.
 
-Claude Code loads the row on resume and never sends it to the model. The model
-can read the files and the transcript with its own tools. The files stay as long
-as the session's folder does.
+```sh
+jq -s 'map(select(.type == "ccpatch-retracted")) | sort_by(.placement.index) |
+  map({originalUuid, retractedAt, source, placement})' ./*.json
+```
 
-`/compact` keeps the earlier rows in the file, but Claude Code can later rewrite
-the file without the rows before a compaction. The mod does not archive those
-rows. It checks before each compaction and before a session swap (`/clear`,
-`/resume`). It does not watch
-subagents: stock keeps the retracted rows of a subagent in its transcript.
+Decode `payloadJson` with `jq '.payloadJson | fromjson' FILE`. For the live
+version use `jq '(.livePayloadJson // .payloadJson) | fromjson' FILE`. A record
+larger than 3 MiB has a small `ccpatch-retracted-parts` manifest. Concatenate
+its numbered pieces in order (`cat FILE.part????`) and pipe the result into
+the same decoder. Older mod files with a `message` field stay untouched.
 
-Differences from the `retraction-archive` patch set:
+The mod observes appends, the live message list and the local file. At a
+possible retry, it lets the writer drain for up to 375 ms before returning
+from the model step. It checks for live evictions before engine notes, checks
+Claude's explicit retraction UUIDs and keeps checking disk changes every two
+seconds after a turn and at session end. A row waiting for its first write is
+not evidence of a deletion. Compaction and rewind retire the earlier watches.
+Subagent files keep their own rows.
 
-- The mod keeps the row as stored, not the whole transcript record: no parent
-  uuid, timestamps, structured tool result or the live version of the row.
-  Placement is the uuids of the rows before and after, not indices.
-- The archive is a system row of the stock format and a set of files. The
-  patched build puts a `ccpatch-retracted` record in place of the removed row.
-- The mod finds a retraction only when the turn ends. If the session ends
-  within one second of that, the retraction can be lost. A retraction that no
-  later row follows is found at the next turn.
-- In a `-p` run, Claude Code does not always store the system row of the last
-  turn, so only the files have the archive.
-- Display code cannot read the archive from the process: there is no
-  `__ccpatchRuntime.retractions.snapshot`. It reads the files or the system
-  rows.
+The [archive format](#retraction-archives) also records the append door,
+origin, observation time and available step usage. A `transcript` source
+keeps the complete JSON record with its physical line index, plus live fields
+when they differ. A `session.append` source means only the live blocks were
+observable. In particular, a background worker can evict a reply before it
+appears on disk. The hook API omits some native fields, including the request
+ID, exact creation timestamp and parent in that case. The mod never invents
+these fields. Display code in this plugin can import `snapshot(sessionId)`
+from `hooks/retraction-archive.ts` for detached entries and their UUID timeline.
+Resume reads these files and legacy inline records.
 
-The patched build does not load the plugin. If you load it there, the mod skips
-rows that the patch set already archived. The mod was tested with a malformed
-tool call reply on stock 2.1.337, 2.1.346 and 2.1.354, in `-p` and interactive
-sessions.
+The mod writes only for a local transcript. It retains pending copies in
+memory and retries failed saves while the session runs. A persistent error,
+a crash, or a removal between observations with neither a visible transition
+nor a retry marker can still lose data. The mod cannot enter the native write
+queue. The files share the session directory's lifetime. Project purge removes
+them. Deleting only the JSONL by hand leaves them behind. To roll back, start
+a fresh process and daemon with the prior wrapper and plugin. `CCPATCH_MODS=0`
+disables all bundled mods. Neither operation rewrites saved history.
+
+Run this check on each host after a Claude update. It exercises repeated
+multi-block retractions, exit during retry, print and background resume,
+compaction, local project purge and disabled persistence against loopback.
+
+```sh
+nix build .#claude-code-stock -o result-stock
+CCPATCH_STOCK_CLAUDE="$PWD/result-stock/bin/claude" \
+  uv run pytest tests/ccpatch/test_stock_retractions.py tests/ccpatch/test_mods_plugin.py
+```
 
 ### Thinking summaries in `-p` runs
 
-Stock Claude Code requests summarized thinking in interactive sessions and in
-`-p --output-format stream-json --verbose` when `showThinkingSummaries` is on.
-In `-p` text and json runs it always requests omitted thinking, so the
-transcript has no summaries.
+For thinking-capable requests, the stock build follows patched 2.1.337.
+An explicit `--thinking-display` wins. Otherwise Claude Code uses its own
+merged `showThinkingSummaries` setting, including enabled user, project
+and local sources, `--settings` and managed policy.
 
-The stock wrapper adds `--thinking-display summarized` to each `-p` or
-`--print` run (also in a short option group such as `-cp`), unless the
-arguments already contain `--thinking-display`. Set
-`CCPATCH_THINKING_SUMMARIES=0` to turn this off.
+| Output                            | Unset or false | True       |
+| --------------------------------- | -------------- | ---------- |
+| Text (also verbose), quiet JSON   | omitted        | summarized |
+| Verbose JSON, verbose stream-json | updates        | summarized |
+| Interactive                       | updates        | summarized |
 
-Differences from the `thinking-summaries-noninteractive` patch set of the
-patched build:
+These are the observed request values with the default model. `updates` is
+a wire value. The hidden flag accepts `summarized`, `omitted` and `highlights`.
+The wrapper passes arguments through unchanged. Local synchronous subagents
+keep configured summaries too. The transcript records the chosen display
+and the thinking content returned by the API. Text output still prints only
+the answer.
 
-- The wrapper does not read `showThinkingSummaries`. It requests summaries in
-  every `-p` run, also when the setting is off.
-- In `-p --output-format stream-json --verbose`, the wrapper requests
-  `summarized` where stock would otherwise request live thinking updates.
-- In the 2.1.337 source, an explicit `--thinking-display` also applies to
-  synchronous subagents, which are otherwise forced to omitted thinking. This
-  was not checked on the AOT releases.
-
-The risk: `--thinking-display` is a hidden flag. `--help` does not list it, and
-upstream can change or remove it without a changelog entry. The
-`claude-code-stock` build stops with an error if the executable does not
-contain the option. If a release removes it with no build in between, every
-wrapped `-p` run fails with an unknown-option error; set
-`CCPATCH_THINKING_SUMMARIES=0` until the wrapper is updated.
+Set `CCPATCH_THINKING_SUMMARIES=0` on launch to use upstream display selection
+with the same wrapper and mods. This also restores upstream's omission of
+summaries for text and quiet JSON even when enabled. `CCPATCH_MODS=0` alone
+does not disable the native patch. See the [replay and drift checks](docs/specs/aot-print-thinking.md)
+before updating the stock pin.
 
 ## Nix integration
 
@@ -296,30 +328,36 @@ is 1024 MB. Environment variables do not change the flag. If the free memory of
 a host or container is always below the threshold, the daemon retires idle and
 pinned workers every few minutes.
 
-Set `CC_BG_LOW_MEM_MB` to replace the threshold, in MB. A value of `0` or less
-disables the guard. If the variable is unset, empty, or not a number, the daemon
-uses the flag threshold. On macOS the guard uses memory pressure, not free
-memory, so only a value of `0` or less has an effect there.
+Both packages accept `CC_BG_LOW_MEM_MB` in the environment that **starts
+the daemon**. Later clients cannot change that daemon's threshold.
+
+- An unset, blank, invalid or non-finite value keeps the upstream flag.
+  A trimmed finite JavaScript number such as `256`, `0.5`, `1e3` or `0x400`
+  skips the flag read. A suffix such as `MB` is invalid.
+- Zero or less disables low-memory retirement on both platforms.
+- A positive value sets the Linux threshold in MiB. On macOS any positive
+  value enables the native critical memory-pressure check, even when the
+  flag would have disabled it.
 
 ```sh
-export CC_BG_LOW_MEM_MB=256  # retire workers only below 256 MB free
-export CC_BG_LOW_MEM_MB=0    # never retire workers for low memory
+CC_BG_LOW_MEM_MB=256 claude --bg "first task"  # Linux threshold of 256 MiB
+CC_BG_LOW_MEM_MB=0 claude --bg "first task"    # alternative for a fresh daemon
 ```
 
-The daemon reads the variable from its own process environment. Set it in the
-shell environment of the session that starts the daemon. A daemon that is
-already running keeps the value it started with.
+For rollback, let jobs finish and unset `CC_BG_LOW_MEM_MB` before the next
+daemon starts. The stock wrapper uses the upstream memory guard again. This
+option leaves telemetry, configuration files and other flags alone. It
+works independently of the mods and the frozen flag cache.
 
-`CC_BG_LOW_MEM_MB` is a patch set, so the stock build ignores it. On the stock
-build, set the flag `tengu_bg_low_mem_mb` with the
-[frozen flag cache](#frozen-flag-cache).
+Each print mode has one extra executable on Linux and two on macOS
+(pressure enabled or disabled). The macOS variants are signed ad hoc and may prompt for permissions again. See the
+[native checks and host tests](docs/specs/aot-low-memory.md).
 
 ## Frozen flag cache
 
 Claude Code fetches remote feature flags at each start and keeps a copy in
-`cachedGrowthBookFeatures` in `.claude.json`. No setting or environment
-variable overrides a flag. The frozen flag cache is the one override that works
-on the stock build. It is opt-in, and it works with both builds.
+`cachedGrowthBookFeatures` in `.claude.json`. The frozen flag cache is an
+opt-in way to override flags across a config directory on both builds.
 
 With `DISABLE_TELEMETRY=1` and the undocumented
 `CLAUDE_CODE_GB_DISK_CACHE_WHEN_TELEMETRY_OFF=1` in its process environment,
@@ -390,27 +428,52 @@ The costs:
   release check fails, the wrapper prints a warning, does not apply the
   overrides, and lets the client fetch flags as usual.
 
-Differences from `CC_BG_LOW_MEM_MB` on the patched build: the value applies to
-all sessions of the config directory, and it changes only at the next daemon
-start.
+A frozen low-memory flag applies across the config directory. A valid
+`CC_BG_LOW_MEM_MB` takes precedence in the daemon that starts with it.
 
 ## Nested shell text in worktree sessions
 
-On Claude Code 2.1.301 and later, a background session that works in a worktree
-refuses a Bash command that hands shell text to a nested shell, such as
-`bash -c`, `sh -c`, or `ssh` to what may be this machine, if that text contains
-`git`. Upstream refuses any occurrence of the letters, so `github`, `digital`,
-and a forge at `git.example.com` also cause a refusal.
+In a background worktree, use plain Git commands from that worktree.
+Nested shell text such as `bash -c 'echo https://git.example.com/'` or
+`sh -c 'echo digital github'` passes the ccpatch check. A bare `git`, a path
+to git, `git-*`, `GIT_*`, `.git`, `git.exe`, `git.sh`, and `git.example.com`
+outside a URL cause a refusal. The URL exception covers only the first host
+label with at least two more labels. A path like `/repos/o/r/git/refs` or
+a `.git` suffix still causes a refusal.
 
-The patch refuses the text only where `git` is used as a name. It permits `git`
-inside a longer word, or as the first label of a URL host with at least two
-more labels, such as `https://git.example.com/`. A bare `git`, a path to git,
-`git-*` commands, `GIT_*` variables, `.git`, `git.exe`, and a hostname outside a
-URL, such as `ssh git.example.com`, are still refused, as is a `git` path
-segment in a URL, such as `/repos/o/r/git/refs`. The upstream analysis of the
-nested text still runs. On 2.1.337 upstream checks the nested text with one
-regular expression instead; the patch replaces that expression with the same
-rule.
+The patched build replaces a substring check in 2.1.301 and a looser
+command-word check in 2.1.337. Stock 2.1.358 already accepts the allowed
+examples. In a disposable worktree it also ran nested `git -C` against the
+shared checkout, though it refused the same command directly.
+
+The stock wrapper adds a `tool.run` mod for Bash. It checks linked Git
+worktrees in background sessions and subagent calls. It checks the session
+root (the current directory for a subagent) with `vcs.detect`. For commands
+that may hand Git text to a shell it sends the command on stdin to the
+packaged `shfmt` parser. It checks arguments from a command flag like `-c`
+onward, including positional arguments. As in 2.1.337, it checks the whole
+source for a computed argument or a pipe or heredoc feeding a shell.
+A failed or truncated parse refuses the call. The mod can only refuse or
+forward the original call unchanged. All native checks still apply.
+
+This is a text rule. It cannot predict names constructed at runtime. It
+depends on the mod loading in the worker and on Claude reporting the
+linked worktree. A raw plugin checkout lacks the pinned parser and refuses
+candidate calls. To roll back, restore the previous stock package and
+start a fresh daemon after existing jobs finish. That restores the older
+stock rules, including the gap above. The default patched 2.1.337 package
+retains its own check.
+
+After an update, run the comparison on each host. It uses private daemons,
+a loopback mock and a disposable repository. The URL fixtures are data to
+`printf`, never network requests. If the upstream baseline changes, review
+the native policy and the hook before changing the expected refusals.
+
+```sh
+nix build .#claude-code-stock -o result-stock
+CCPATCH_STOCK_CLAUDE="$PWD/result-stock/bin/claude" \
+  nix develop -c uv run pytest tests/ccpatch/test_worktree_nested_git_text*.py
+```
 
 ## Additional Anthropic accounts
 
@@ -715,33 +778,73 @@ CCPATCH_TEST_PATCHED_BINARY="$PWD/result/libexec/claude-code/claude" \
     -k patched_binary_help
 ```
 
-Run the stock host checks on each target with a local recording server.
-They use temporary homes and a fake key. The background test starts a
-private daemon, checks auto mode and the ccpatch tool in a model request,
-stops the worker, resumes the same session and receives a prompt from a
-second fixture plugin without channel arguments.
+Run the workstation tests on each native host. They build the stock and
+Catppuccin packages without installing them. The tests use private tmux
+servers, disposable homes, fake keys and a loopback Messages API. For the
+Subspace test, point the variable at a trusted checkout of the hook module.
+
+```sh
+CCPATCH_SUBSPACE_MOD=/path/to/subspace/plugin/subspace/hooks/register.ts \
+  nix develop -c bash tests/stock-host.sh
+```
+
+The test copies only the module. A private Unix socket supplies a synthetic
+batch to the background worker before and after resume. Each time it checks
+the acknowledgement, the next API request, the saved turn and the attached
+terminal for the visible prompt, reply and auto mode. No channel argument
+or live relay is involved. Without `CCPATCH_SUBSPACE_MOD`, only the fixture
+plugin tests delivery. The suite reports skips for optional archive inputs
+and the legacy comparison when those are absent.
+
+For the additional compaction comparison, build the legacy package. Compare
+the stock wrapper with the patched 2.1.337 executable using private tmux
+servers, isolated daemons, fake credentials and a loopback Messages API.
 
 ```sh
 nix build .#claude-code-stock -o result-stock
+nix build .#claude-code-patched -o result-patched
 CCPATCH_STOCK_CLAUDE="$PWD/result-stock/bin/claude" \
-  uv run pytest tests/ccpatch/test_thinking_display.py \
-    tests/ccpatch/test_mods_plugin.py tests/ccpatch/test_stock_background.py \
-    tests/ccpatch/test_completed_thinking.py tests/ccpatch/test_stock_live_thinking.py
+CCPATCH_COMPACT_BASELINE="$PWD/result-patched/libexec/claude-code/claude" \
+  uv run pytest tests/ccpatch/test_compact_session.py
 ```
 
-For stock 2.1.358, the three target archives passed SHA-512, architecture
-and option checks. Nix evaluated all three. Only Linux arm64 has run the
-host checks, including an interactive attach before and after resume.
-Linux x86-64 and macOS arm64 still need native builds, the suite above and
-an attached terminal check for visible plugin prompts and auto mode.
+Both builds must request a summary after the tool batch, send the summary
+and the preserved tool pair on the next step, honor the cooldown and finish
+with one prompt ID. The tests also check print resume, an interrupted
+summary, disabled auto-compaction and a forced subagent call.
 
-With a loopback endpoint on Linux arm64, auto mode honored mock allow and
-deny verdicts for the same file write. It denied the reviewed action when
-the response omitted the verdict. No local classifier request followed.
-This does not establish behavior with a live Anthropic account. Stock does
-not install the local fallback patch, native syntax palette or nested Git
-text patch. See the [migration inventory](docs/specs/aot-native-logic.md#aot-migration-inventory)
-and the [low-memory option](#background-low-memory-threshold).
+For model selection, install tmux and run the terminal checks on each host.
+These start concurrent sessions on a private socket and compare real request
+bodies, settings file identity, change time and contents. To check the native
+edit and drift detection separately, point `CCPATCH_AOT_MODEL_INPUT` at the
+pristine `package/claude` from any pinned stock archive.
+
+```sh
+CCPATCH_STOCK_CLAUDE="$PWD/result-stock/bin/claude" \
+  uv run pytest tests/ccpatch/test_aot_model.py
+CCPATCH_AOT_MODEL_INPUT="$PWD/package/claude" \
+  uv run pytest tests/ccpatch/test_aot_model.py -k drift
+```
+
+The build checks Bun image format, string cells, instructions and branch
+targets. On drift, inspect the picker’s default callback read, both command
+handlers and the model and effort saves in the config handler before
+updating the checks. Repeat the terminal tests even if the build succeeds.
+
+For 2.1.358 the combined edits applied to the pinned Linux arm64, Linux
+amd64 and macOS arm64 inputs. Both Linux architectures passed native builds
+and host checks, including attached terminals before and after resume.
+macOS arm64 has only structural checks and Nix evaluation. It still needs a
+native build, signature verification and the workstation tests above.
+
+Stock 2.1.358 can request its own auto mode review when a completed
+response lacks a server review and the client classifier is available.
+It respects a disabled fallback switch. With nonessential traffic disabled
+and no flag cache loaded, the same write was denied on both stock 2.1.358
+and patched 2.1.337. See the [auto mode host checks](docs/specs/auto-mode-local-fallback.md)
+for the policy and credential controls and the limits of the mocks.
+The [migration inventory](docs/specs/aot-native-logic.md#aot-migration-inventory)
+tracks the other differences.
 
 To run the plugin tests and manifest validation directly:
 

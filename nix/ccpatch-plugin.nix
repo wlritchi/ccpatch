@@ -1,8 +1,9 @@
 # The ccpatch Claude Code plugin. Its hooks modules ("mods") give the stock
-# executable the behaviour of four patch sets. The output directory is the
+# executable the behaviour of several patch sets. The output directory is the
 # plugin directory, for `--plugin-dir` or `CLAUDE_CODE_PLUGIN_DIRS`.
 {
   lib,
+  shfmt,
   stdenvNoCC,
 }:
 
@@ -24,6 +25,8 @@ stdenvNoCC.mkDerivation {
   installPhase = ''
     runHook preInstall
     cp -R . "$out"
+    substituteInPlace "$out/hooks/worktree-nested-git.ts" \
+      --replace-fail "@shfmt@" "${lib.getExe shfmt}"
     runHook postInstall
   '';
 

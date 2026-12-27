@@ -13,8 +13,6 @@
   executable,
   # The patched build reads the proxy variables. The stock build does not.
   proxy ? true,
-  # Add `--thinking-display summarized` to `-p` runs.
-  thinkingDisplay ? false,
   # Bash lines to run before `exec`, for example to export variables.
   preExec ? "",
 }:
@@ -45,16 +43,5 @@
 + ''
   source ${frozen-flags.launcher}
   ccpatch_frozen_flags_configure "${executable}" || true
+  exec "${executable}" "$@"
 ''
-+ (
-  if thinkingDisplay then
-    ''
-      source ${./thinking-display.sh}
-      ccpatch_thinking_display_args "$@"
-      exec "${executable}" "''${ccpatch_thinking_args[@]}" "$@"
-    ''
-  else
-    ''
-      exec "${executable}" "$@"
-    ''
-)

@@ -12,7 +12,29 @@ def _sse(event: str, data: dict[str, object]) -> bytes:
     return f"event: {event}\ndata: {json.dumps(data)}\n\n".encode()
 
 
-def _stream(model: str) -> bytes:
+type Block = tuple[dict[str, object], list[dict[str, object]]]
+
+
+def stream_reply(model: str, blocks: list[Block], number: int) -> bytes:
+    events = []
+    for index, (block, deltas) in enumerate(blocks):
+        events.append(
+            _sse(
+                "content_block_start",
+                {"type": "content_block_start", "index": index, "content_block": block},
+            )
+        )
+        events.extend(
+            _sse(
+                "content_block_delta",
+                {"type": "content_block_delta", "index": index, "delta": delta},
+            )
+            for delta in deltas
+        )
+        events.append(
+            _sse("content_block_stop", {"type": "content_block_stop", "index": index})
+        )
+    stop = "tool_use" if blocks[-1][0]["type"] == "tool_use" else "end_turn"
     usage = {"input_tokens": 10, "output_tokens": 5}
     return b"".join(
         [
@@ -21,7 +43,7 @@ def _stream(model: str) -> bytes:
                 {
                     "type": "message_start",
                     "message": {
-                        "id": "msg_test",
+                        "id": f"msg_test_{number}",
                         "type": "message",
                         "role": "assistant",
                         "model": model,
@@ -31,33 +53,30 @@ def _stream(model: str) -> bytes:
                     },
                 },
             ),
-            _sse(
-                "content_block_start",
-                {
-                    "type": "content_block_start",
-                    "index": 0,
-                    "content_block": {"type": "text", "text": ""},
-                },
-            ),
-            _sse(
-                "content_block_delta",
-                {
-                    "type": "content_block_delta",
-                    "index": 0,
-                    "delta": {"type": "text_delta", "text": "mock reply"},
-                },
-            ),
-            _sse("content_block_stop", {"type": "content_block_stop", "index": 0}),
+            *events,
             _sse(
                 "message_delta",
                 {
                     "type": "message_delta",
-                    "delta": {"stop_reason": "end_turn"},
+                    "delta": {"stop_reason": stop},
                     "usage": {"output_tokens": 5},
                 },
             ),
             _sse("message_stop", {"type": "message_stop"}),
         ]
+    )
+
+
+def _stream(model: str) -> bytes:
+    return stream_reply(
+        model,
+        [
+            (
+                {"type": "text", "text": ""},
+                [{"type": "text_delta", "text": "mock reply"}],
+            )
+        ],
+        1,
     )
 
 

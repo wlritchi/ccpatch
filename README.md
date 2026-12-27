@@ -125,22 +125,33 @@ Differences from the `thinking-expanded` and `streaming-thinking` patch sets:
 
 #### `compact_session` tool
 
-The model can call `mcp__ccpatch__compact_session` to compact the session.
-Compaction runs when the turn ends. Then the plugin sends the prompt "The
-compaction that you scheduled with compact_session is done. Continue the task.",
-so the model continues its work. A second call within 300 seconds schedules
-nothing. The tool needs no permission rule.
+The main conversation can call `mcp__ccpatch__compact_session` in the
+terminal, in a background worker and in print mode (`-p`). It needs no
+permission rule. After the current batch of tools finishes, Claude Code
+runs its own auto-compaction check before the next model request. The model
+continues in the same turn with the summary and recent tool results.
+The mod submits no prompt. As in the patched build, a call within 300
+seconds of the first does nothing.
 
-Differences from the `compact-session-tool` patch set:
+Subagents cannot compact the main session. An interruption cancels any
+pending request. Auto-compaction must be enabled and healthy. Claude Code
+can skip compaction, for example when there is no older assistant message
+to summarize. A skipped request does not carry over to the next turn.
 
-- The tool name has the `mcp__ccpatch__` prefix.
-- The patched build compacts before the next model request inside the turn.
-  The mod compacts after the turn, so the tool result tells the model to end its
-  turn. Continuing takes one more short turn, also when the task was done.
-- `-p` runs do not get the tool, because the process ends with its last turn,
-  before a compaction can run.
-- A subagent's call is refused. If the user interrupts the turn, the compaction
-  does not run.
+The mod temporarily sets `CLAUDE_CODE_AUTO_COMPACT_WINDOW` to the model's
+context size and `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` to 0.0001 percent.
+An explicit window makes the engine check the threshold even on models
+that usually wait for a context error. The mod restores the previous
+environment as the engine enters compaction, or at the next step or turn
+end if the engine skips it. These variables are process-wide. An unrelated
+child started during that brief interval can inherit them. A policy that
+blocks the writes can prevent the tool from working.
+
+The stock build checks for the batch event and both variable names. After
+an update, run the [host tests](#development-and-validation) to check event
+order and behavior. To roll back, restore the previous stock generation
+or use the [patched build](#switching-and-rollback) and start a fresh
+session and daemon.
 
 #### Retraction archive
 
@@ -699,6 +710,22 @@ CCPATCH_STOCK_CLAUDE="$PWD/result-stock/bin/claude" \
   uv run pytest tests/ccpatch/test_thinking_display.py \
     tests/ccpatch/test_mods_plugin.py tests/ccpatch/test_stock_background.py
 ```
+
+Run the compaction checks on each host with `tmux` on PATH. They compare
+the stock wrapper with the patched 2.1.337 executable using private tmux
+servers, isolated daemons, fake credentials and a loopback Messages API.
+
+```sh
+nix build .#claude-code-patched -o result-patched
+CCPATCH_STOCK_CLAUDE="$PWD/result-stock/bin/claude" \
+CCPATCH_COMPACT_BASELINE="$PWD/result-patched/libexec/claude-code/claude" \
+  uv run pytest tests/ccpatch/test_compact_session.py
+```
+
+Both builds must request a summary after the tool batch, send the summary
+and the preserved tool pair on the next step, honor the cooldown and finish
+with one prompt ID. The tests also check print resume, an interrupted
+summary, disabled auto-compaction and a forced subagent call.
 
 For stock 2.1.358, the three target archives passed SHA-512, architecture
 and option checks. Nix evaluated all three. Only Linux arm64 has run the

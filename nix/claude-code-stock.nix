@@ -50,6 +50,15 @@ stdenvNoCC.mkDerivation {
       echo "Update nix/thinking-display.sh for this release." >&2
       exit 1
     fi
+    # compact_session relies on these inputs to the in-turn auto check.
+    # The host round trip also verifies when the engine reads them.
+    for marker in PostToolBatch CLAUDE_CODE_AUTO_COMPACT_WINDOW CLAUDE_AUTOCOMPACT_PCT_OVERRIDE; do
+      if ! grep -qaF -- "$marker" ./claude; then
+        echo "claude-code-stock: Claude Code ${version} lacks $marker for compact_session." >&2
+        echo "Check plugin/hooks/compact-session.ts and rerun test_compact_session.py." >&2
+        exit 1
+      fi
+    done
     runHook postBuild
   '';
 

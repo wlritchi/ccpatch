@@ -1,10 +1,12 @@
-# The unmodified upstream executable, with the ccpatch `claude` wrapper.
-# From 2.1.339, upstream ships an ahead-of-time compiled executable that
-# ccpatch cannot patch. Linux execution requires a host FHS loader.
+# Stock and an opt-in AOT memory threshold override. Linux requires a host FHS loader.
 {
   lib,
   stdenvNoCC,
   fetchurl,
+  llvmPackages,
+  python3,
+  nodejs_24,
+  darwin,
   claude-wrapper,
   ccpatch-plugin,
   frozen-flags,
@@ -27,13 +29,38 @@ stdenvNoCC.mkDerivation {
 
   dontConfigure = true;
 
+  nativeBuildInputs = [
+    python3
+    llvmPackages.llvm
+    llvmPackages.lld
+  ];
+
   wrapper = claude-wrapper {
-    executable = "${placeholder "out"}/libexec/claude-code/claude";
+    executable = "$ccpatch_executable";
     proxy = false;
     thinkingDisplay = true;
     # Load the ccpatch mods. A plugin directory in the environment also
     # reaches the background daemon that this session starts.
     preExec = ''
+      ccpatch_executable="${placeholder "out"}/libexec/claude-code/claude"
+      if [ -n "''${CC_BG_LOW_MEM_MB:-}" ]; then
+        threshold=$(NODE_OPTIONS= ${nodejs_24}/bin/node ${../src/ccpatch/bg_low_memory.cjs} ${
+          if stdenvNoCC.hostPlatform.isDarwin then "darwin" else "linux"
+        })
+        if [ -n "$threshold" ]; then
+          ${
+            if stdenvNoCC.hostPlatform.isDarwin then
+              ''
+                ccpatch_executable="${placeholder "out"}/libexec/$threshold/claude"
+              ''
+            else
+              ''
+                export _CCPMB="$threshold"
+                ccpatch_executable="${placeholder "out"}/libexec/override/claude"
+              ''
+          }
+        fi
+      fi
       if [ "''${CCPATCH_MODS:-1}" != 0 ]; then
         export CLAUDE_CODE_PLUGIN_DIRS="${ccpatch-plugin}''${CLAUDE_CODE_PLUGIN_DIRS:+:$CLAUDE_CODE_PLUGIN_DIRS}"
       fi
@@ -50,12 +77,21 @@ stdenvNoCC.mkDerivation {
       echo "Update nix/thinking-display.sh for this release." >&2
       exit 1
     fi
+    python3 ${../src/ccpatch/aot_low_memory.py} ${source.platform} ./claude ./with-threshold
+    ${lib.optionalString stdenvNoCC.hostPlatform.isDarwin ''
+      source ${darwin.signingUtils}
+      sign ./with-threshold/pressure/claude
+      sign ./with-threshold/disabled/claude
+    ''}
     runHook postBuild
   '';
 
   installPhase = ''
     runHook preInstall
     install -Dm755 ./claude "$out/libexec/claude-code/claude"
+    for binary in with-threshold/*/claude; do
+      install -Dm755 "$binary" "$out/libexec/''${binary#with-threshold/}"
+    done
     install -Dm755 "$wrapperPath" "$out/bin/claude"
     install -Dm755 ${frozen-flags.command} "$out/bin/ccpatch-flags"
     runHook postInstall
@@ -66,7 +102,7 @@ stdenvNoCC.mkDerivation {
   dontFixup = true;
 
   meta = {
-    description = "Unmodified Claude Code with the ccpatch wrapper";
+    description = "Claude Code with the ccpatch wrapper and optional memory threshold";
     homepage = "https://github.com/wlritchi/ccpatch";
     license = lib.licenses.unfree;
     mainProgram = "claude";

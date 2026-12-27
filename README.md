@@ -32,9 +32,10 @@ already set is kept.
 ## Stock build
 
 From Claude Code 2.1.339, upstream ships an ahead-of-time compiled executable
-with no JavaScript, so ccpatch cannot patch it. `claude-code-stock` is the
-unmodified upstream executable, pinned by the `stock` entry in `upstream.json`,
-with the ccpatch `claude` wrapper. It has none of the patch sets. Its wrapper
+without the embedded JavaScript used by the source patches. `claude-code-stock`
+wraps the upstream executable pinned by the `stock` entry in `upstream.json`.
+It selects a native variant only for a valid
+[background memory threshold](#background-low-memory-threshold). Its wrapper
 does not configure the compatibility proxy, because the stock executable does
 not use it.
 
@@ -268,30 +269,37 @@ is 1024 MB. Environment variables do not change the flag. If the free memory of
 a host or container is always below the threshold, the daemon retires idle and
 pinned workers every few minutes.
 
-Set `CC_BG_LOW_MEM_MB` to replace the threshold, in MB. A value of `0` or less
-disables the guard. If the variable is unset, empty, or not a number, the daemon
-uses the flag threshold. On macOS the guard uses memory pressure, not free
-memory, so only a value of `0` or less has an effect there.
+Both packages accept `CC_BG_LOW_MEM_MB` in the environment that **starts
+the daemon**. Later clients cannot change that daemon's threshold.
+
+- An unset, blank, invalid or non-finite value keeps the upstream flag.
+  A trimmed finite JavaScript number such as `256`, `0.5`, `1e3` or `0x400`
+  skips the flag read. A suffix such as `MB` is invalid.
+- Zero or less disables low-memory retirement on both platforms.
+- A positive value sets the Linux threshold in MiB. On macOS any positive
+  value enables the native critical memory-pressure check, even when the
+  flag would have disabled it.
 
 ```sh
-export CC_BG_LOW_MEM_MB=256  # retire workers only below 256 MB free
-export CC_BG_LOW_MEM_MB=0    # never retire workers for low memory
+CC_BG_LOW_MEM_MB=256 claude --bg "first task"  # Linux threshold of 256 MiB
+CC_BG_LOW_MEM_MB=0 claude --bg "first task"    # alternative for a fresh daemon
 ```
 
-The daemon reads the variable from its own process environment. Set it in the
-shell environment of the session that starts the daemon. A daemon that is
-already running keeps the value it started with.
+For rollback, let jobs finish and unset `CC_BG_LOW_MEM_MB` before the next
+daemon starts. The stock wrapper selects the original binary again. This
+option leaves telemetry, configuration files and other flags alone. It
+works independently of the mods and the frozen flag cache.
 
-`CC_BG_LOW_MEM_MB` is a patch set, so the stock build ignores it. On the stock
-build, set the flag `tengu_bg_low_mem_mb` with the
-[frozen flag cache](#frozen-flag-cache).
+The stock package builds one additional executable on Linux and two on
+macOS (pressure enabled or disabled). The macOS variants are ad-hoc
+signed and may prompt for permissions again. See the
+[native checks and host tests](docs/specs/aot-low-memory.md).
 
 ## Frozen flag cache
 
 Claude Code fetches remote feature flags at each start and keeps a copy in
-`cachedGrowthBookFeatures` in `.claude.json`. No setting or environment
-variable overrides a flag. The frozen flag cache is the one override that works
-on the stock build. It is opt-in, and it works with both builds.
+`cachedGrowthBookFeatures` in `.claude.json`. The frozen flag cache is an
+opt-in way to override flags across a config directory on both builds.
 
 With `DISABLE_TELEMETRY=1` and the undocumented
 `CLAUDE_CODE_GB_DISK_CACHE_WHEN_TELEMETRY_OFF=1` in its process environment,
@@ -362,9 +370,8 @@ The costs:
   release check fails, the wrapper prints a warning, does not apply the
   overrides, and lets the client fetch flags as usual.
 
-Differences from `CC_BG_LOW_MEM_MB` on the patched build: the value applies to
-all sessions of the config directory, and it changes only at the next daemon
-start.
+A frozen low-memory flag applies across the config directory. A valid
+`CC_BG_LOW_MEM_MB` takes precedence in the daemon that starts with it.
 
 ## Nested shell text in worktree sessions
 

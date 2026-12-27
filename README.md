@@ -110,18 +110,37 @@ Differences from the `model-session-only` patch set:
 
 #### Thinking display
 
-Each thinking block shows in full in the main view, without `verbose`. While
-the model thinks, its thinking shows live in a band above the prompt. The band
-shows the last 12 rows and clears when the thinking block ends.
+Each thinking block shows in full in the main view, without `verbose`.
 
-Differences from the `thinking-expanded` and `streaming-thinking` patch sets:
+The mod differs from `thinking-expanded` in how it groups tools.
 
 - Stock Claude Code folds thinking into the summary line of a group of tool
   calls. The mod unfolds each such group, so the tool calls of the group also
   show as one row each. Their output stays short.
-- Live thinking shows in the band above the prompt, not in the message list, as
-  raw text, not formatted as markdown. A long block shows only its end.
-- Only the main conversation's thinking shows live, not a subagent's.
+
+In the terminal, the active conversation's thinking streams as Markdown
+just before its spinner. Scroll back to read earlier lines. Switch to an
+agent to see its own stream. The detailed transcript (ctrl+o) shows committed
+blocks. Return to the prompt to see the live preview again.
+
+The preview uses only thinking text the API streams. It changes no request
+or transcript and clears on completion or interruption. As in 2.1.337, it
+keeps up to one million UTF-16 code units per block. Stock limits each render
+tree to 100,000 characters, so blocks over 96,000 use inline **Earlier** and
+**Later** buttons. Each page renders its own Markdown.
+
+After an upstream update, check spinner placement, agent IDs, streaming
+and page navigation with tmux installed. The test holds local responses
+open until the expected text appears.
+
+```sh
+nix build .#claude-code-stock -o result-stock
+CCPATCH_STOCK_CLAUDE="$PWD/result-stock/bin/claude" \
+  uv run pytest tests/ccpatch/test_stock_live_thinking.py
+```
+
+To roll back the live display, rebuild the previous stock revision and
+start a fresh session. `CCPATCH_MODS=0` disables all ccpatch mods.
 
 #### `compact_session` tool
 

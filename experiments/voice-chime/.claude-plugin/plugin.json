@@ -1,0 +1,6 @@
+{
+  "name": "ccpatch-voice-chime",
+  "version": "0.1.0",
+  "description": "Opt-in Linux voice call silence warning for stock Claude Code",
+  "author": { "name": "Luc Ritchie" }
+}

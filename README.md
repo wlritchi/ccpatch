@@ -111,6 +111,10 @@ and nested Git checks. The wrapper adds the plugin to
 `CLAUDE_CODE_PLUGIN_DIRS` and keeps the directories that are already in that
 variable. Set `CCPATCH_MODS=0` to start without the mods.
 
+The [voice call chime prototype](experiments/voice-chime/) is a separate
+opt-in plugin for Linux. The stock wrapper leaves it off so an external
+watcher can provide the warning without a second chime.
+
 A background session gets the mods when the background daemon was started by
 the wrapper, because the daemon keeps the environment of the session that
 started it.

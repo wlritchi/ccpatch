@@ -40,10 +40,13 @@ def _stock_wrapper() -> Path:
     return Path(wrapper).resolve()
 
 
-def test_plugin_tests_pass_on_stock(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "plugin", [PLUGIN, ROOT / "experiments/voice-chime"], ids=["stock", "voice-chime"]
+)
+def test_plugin_tests_pass_on_stock(tmp_path: Path, plugin: Path) -> None:
     executable = _stock_wrapper().parents[1] / "libexec/claude-code/claude"
     result = subprocess.run(  # noqa: S603 - Run the stock executable's plugin tests.
-        [str(executable), "plugin", "test", str(PLUGIN)],
+        [str(executable), "plugin", "test", str(plugin)],
         env={
             "PATH": os.environ["PATH"],
             "HOME": str(tmp_path),
